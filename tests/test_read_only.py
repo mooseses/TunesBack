@@ -1,0 +1,58 @@
+"""TunesBack only reads from Last.fm, ListenBrainz and the other services: it never scrobbles,
+loves, deletes or edits anything there. A bug on that path would damage someone's history
+for good, so these tests fail as soon as code that could write appears.
+
+If writing back is ever added on purpose, it needs its own tests (against the fakes in
+tests/fakes.py, which record any write in FakeService.writes) before these come off.
+"""
+import ast
+import re
+from pathlib import Path
+
+import tunesback
+
+PACKAGE = Path(tunesback.__file__).parent
+
+# Calls on the services that change a user's data.
+WRITE_ENDPOINTS = re.compile(
+    r"track\.(scrobble|updateNowPlaying|love|unlove|removeScrobble|addTags|removeTag)"
+    r"|auth\.(getSession|getMobileSession|getToken)|api_sig"
+    r"|submit-listens|delete-listen|feedback/recording-feedback|/playlist/create",
+    re.IGNORECASE)
+
+
+def sources():
+    for path in sorted(PACKAGE.rglob("*.py")):
+        yield path, path.read_text(encoding="utf-8")
+
+
+def test_no_service_write_calls_are_named():
+    found = [f"{path.relative_to(PACKAGE)}: {m.group()}"
+             for path, text in sources() for m in WRITE_ENDPOINTS.finditer(text)]
+    assert not found, found
+
+
+def test_web_requests_only_get():
+    """No request is built with a body or a method other than GET."""
+    found = []
+    for path, text in sources():
+        for node in ast.walk(ast.parse(text)):
+            if not isinstance(node, ast.Call):
+                continue
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name not in ("Request", "urlopen", "request", "HTTPConnection", "HTTPSConnection"):
+                continue
+            for kw in node.keywords:
+                if kw.arg == "data" or (kw.arg == "method" and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value == "GET")):
+                    found.append(f"{path.relative_to(PACKAGE)}:{node.lineno} {name}({kw.arg}=...)")
+            if name == "urlopen" and len(node.args) > 1:
+                found.append(f"{path.relative_to(PACKAGE)}:{node.lineno} urlopen with a body")
+    assert not found, found
+
+
+def test_the_http_client_only_has_get():
+    from tunesback.sources.http import Client
+
+    public = {name for name in vars(Client) if not name.startswith("_") and callable(getattr(Client, name))}
+    assert public == {"get"}, f"new ways to call a service: {public - {'get'}}"

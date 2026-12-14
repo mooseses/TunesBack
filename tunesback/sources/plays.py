@@ -70,6 +70,12 @@ def sync_history(store, source_id: int, newer, older, progress=lambda text: None
         save()
 
     if not state.get("complete") or state.get("newest") is None:
+        if state.get("newest") is None and state.get("complete"):
+            # The account had no listens when it was last synced: this is the real first import,
+            # and until it finishes the history isn't complete (a stop would otherwise lose
+            # everything older than where it stopped).
+            state["complete"] = False
+            save()
         for batch in older(state.get("oldest")):
             if stop():
                 raise Stopped

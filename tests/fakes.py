@@ -16,7 +16,7 @@ import json
 import plistlib
 import random
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,7 +29,11 @@ LASTFM_KEY = "KEY"  # the only API key the fake Last.fm accepts
 
 class FakeService:
     """A tiny HTTP server answering from handler(path, query) -> (status, body): a dict or list is
-    sent as JSON, bytes as a PNG."""
+    sent as JSON, bytes as a PNG, a str as an HTML page.
+
+    `faults` are checked before the handler: each is a function (path, query) -> (status, body),
+    or None to let the request through. `fail()` adds the common ones.
+    """
 
     def __init__(self, handler: Callable[[str, dict], tuple]):
         service = self
@@ -42,18 +46,50 @@ class FakeService:
                 url = urlsplit(self.path)
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 service.requests.append((url.path, query))
-                status, body = handler(url.path, query)
-                data, kind = (body, "image/png") if isinstance(body, bytes) else (json.dumps(body).encode(), "application/json")
+                answer = next((a for a in (f(url.path, query) for f in list(service.faults)) if a), None)
+                status, body = answer or handler(url.path, query)
+                if isinstance(body, bytes):
+                    data, kind = body, "image/png"
+                elif isinstance(body, str):
+                    data, kind = body.encode(), "text/html"
+                else:
+                    data, kind = json.dumps(body).encode(), "application/json"
                 self.send_response(status)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
 
+            def refuse(self):
+                # TunesBack only reads from services. Any attempt to write is noted, for the
+                # tests to fail on, and refused.
+                length = int(self.headers.get("Content-Length") or 0)
+                service.writes.append((self.command, self.path, self.rfile.read(length) if length else b""))
+                self.send_response(405)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_POST = do_PUT = do_PATCH = do_DELETE = refuse
+
         self.requests: list = []
+        self.writes: list = []  # (method, path, body) of every request that wasn't a GET
+        self.faults: list[Callable[[str, dict], Optional[tuple]]] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
+
+    def fail(self, status: int, body=None, times: int = 1,
+             when: Callable[[str, dict], bool] = lambda path, query: True) -> None:
+        """Answer the next `times` matching requests with this status and body (a JSON error,
+        say) instead of the real answer."""
+        left = [times]
+
+        def fault(path: str, query: dict) -> Optional[tuple]:
+            if left[0] > 0 and when(path, query):
+                left[0] -= 1
+                return status, body if body is not None else {"error": "fault"}
+            return None
+        self.faults.append(fault)
 
     def close(self) -> None:
         self.server.shutdown()
@@ -129,6 +165,18 @@ def cover(seed: str) -> bytes:
     return buf.getvalue()
 
 
+def edit(listens: list, ts: int, **changes) -> Listen:
+    """Change the listen at `ts` in place, as when its title is corrected on the service."""
+    i = next(i for i, l in enumerate(listens) if l.ts == ts)
+    listens[i] = replace(listens[i], **changes)
+    return listens[i]
+
+
+def delete(listens: list, ts: int) -> None:
+    """Remove the listen at `ts`, as when it's deleted on the service."""
+    listens[:] = [l for l in listens if (l.ts if isinstance(l, Listen) else l) != ts]
+
+
 def _by_time(listens: list[Union[int, Listen]]) -> dict[int, Union[int, Listen]]:
     return {l.ts if isinstance(l, Listen) else l: l for l in listens}
 
@@ -141,21 +189,29 @@ def _synthetic_scrobble(i: int, ts: int) -> dict:
             "image": [{"size": "small", "#text": "http://x/small.jpg"}, {"size": "extralarge", "#text": f"http://x/{i}.jpg"}]}
 
 
-def fake_lastfm(scrobbles: list[Union[int, Listen]], fail_once: bool = False) -> FakeService:
+def art_path(listen: Listen) -> str:
+    """Where the fake Last.fm serves the cover of this listen's album."""
+    return f"/art/{hashlib.sha1(f'{listen.artist}|{listen.album}'.encode()).hexdigest()[:12]}.png"
+
+
+def fake_lastfm(scrobbles: list[Union[int, Listen]], fail_once: bool = False,
+                art: Optional[dict] = None) -> FakeService:
     """Last.fm with these scrobbles: timestamps (made-up songs) or Listens (real ones, with covers
-    served by the fake)."""
+    served by the fake). `art` maps a cover's path (/art/<id>.png) to another answer for it:
+    (status, body)."""
     state = {"failed": False}
+    art = art if art is not None else {}
 
     def track(s: Union[int, Listen]) -> dict:
         if not isinstance(s, Listen):
             return _synthetic_scrobble(s, s)
-        art = f"{service.url}art/{hashlib.sha1(f'{s.artist}|{s.album}'.encode()).hexdigest()[:12]}.png"
+        url = service.url + art_path(s)[1:]
         return {"name": s.name, "artist": {"name": s.artist, "#text": ""}, "album": {"#text": s.album},
-                "date": {"uts": str(s.ts)}, "image": [{"size": "small", "#text": art}, {"size": "extralarge", "#text": art}]}
+                "date": {"uts": str(s.ts)}, "image": [{"size": "small", "#text": url}, {"size": "extralarge", "#text": url}]}
 
     def handler(path: str, q: dict) -> tuple:
         if path.startswith("/art/"):
-            return 200, cover(path)
+            return art.get(path) or (200, cover(path))
         if q.get("api_key") != LASTFM_KEY:
             return 403, {"error": 10, "message": "Invalid API key"}
         if q["user"] == "nobody":

@@ -216,6 +216,11 @@ throwaway home (add `--window` for the desktop window). Set-up finds a test iTun
 the Last.fm and ListenBrainz user name and the Spotify folder it prints. `tests/test_e2e.py` clicks through the same
 thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
 
+`tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
+random), and `tests/test_changes.py` covers what changes after a sync: spellings that differ between services, a
+retagged or rebuilt library, covers that break. Known gaps are `xfail(strict=True)` tests, listed with
+`pytest -rx`. `tests/test_read_only.py` fails if code that could write to a service appears: TunesBack only reads.
+
 ```
 tunesback/
   sources/     iTunes libraries; Last.fm, ListenBrainz and Spotify listens

@@ -15,3 +15,4 @@ tunesback/_build.py
 packaging/linux/linux.png
 packaging/linux/TunesBack.tar.gz
 appimagetool
+.hypothesis/
