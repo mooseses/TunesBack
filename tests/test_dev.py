@@ -8,7 +8,7 @@ from tunesback.cards.registry import CARD_TYPES
 from tunesback.sources import http, lastfm
 from tunesback.sources.plays import Stopped
 
-from .test_sources import fake_lastfm
+from .fakes import fake_lastfm
 
 TIMES = [1_700_000_000 + i * 600 for i in range(450)]
 

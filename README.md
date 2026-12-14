@@ -211,6 +211,11 @@ tunesback --browser --debug             # in a browser tab, with detailed loggin
 pyinstaller packaging/tunesback.spec    # the app, in dist/
 ```
 
+No Last.fm, ListenBrainz or Spotify account? `python -m tests.fake_app` runs TunesBack against fake services in a
+throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes library on its own; use "demo" as
+the Last.fm and ListenBrainz user name and the Spotify folder it prints. `tests/test_e2e.py` clicks through the same
+thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
+
 ```
 tunesback/
   sources/     iTunes libraries; Last.fm, ListenBrainz and Spotify listens

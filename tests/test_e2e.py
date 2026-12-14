@@ -1,0 +1,201 @@
+"""End to end: TunesBack in browser mode against the fake services (tests/fake_app.py), driven by
+Playwright the way a person would use it: set-up with iTunes, Last.fm, ListenBrainz and Spotify,
+then every page.
+
+Skipped unless Playwright is installed (pip install playwright && playwright install chromium).
+TUNESBACK_E2E_CHROMIUM=path uses another Chromium; TUNESBACK_E2E_SHOTS=folder keeps a screenshot
+of each step (CI uploads them).
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+from .fake_app import END, START, USER  # noqa: E402
+from .fakes import listening  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+TIMEOUT = 90_000  # ms: an import, a sync or an analysis
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    """The app on a free port with fake services, in a home of its own: (url, fake_app.json)."""
+    home = tmp_path_factory.mktemp("home")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    log = (home / "app.log").open("w")
+    process = subprocess.Popen([sys.executable, "-m", "tests.fake_app", "--home", str(home), "--port", str(port), "--no-open"],
+                               cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+    url = f"http://127.0.0.1:{port}/"
+    try:
+        for _ in range(240):
+            if process.poll() is not None:
+                break
+            try:
+                urllib.request.urlopen(url, timeout=1)
+                break
+            except OSError:
+                time.sleep(0.25)
+        else:
+            pytest.fail("TunesBack didn't start")
+        if process.poll() is not None:
+            pytest.fail(f"TunesBack stopped:\n{(home / 'app.log').read_text()}")
+        yield url, json.loads((home / "fake_app.json").read_text())
+    finally:
+        process.terminate()
+        process.wait(10)
+        log.close()
+
+
+@pytest.fixture(scope="module")
+def page(app):
+    shots = os.environ.get("TUNESBACK_E2E_SHOTS")
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+    with sync_api.sync_playwright() as p:
+        chromium = os.environ.get("TUNESBACK_E2E_CHROMIUM")
+        browser = p.chromium.launch(executable_path=chromium) if chromium else p.chromium.launch()
+        context = browser.new_context(viewport={"width": 1228, "height": 800})
+        context.set_default_timeout(TIMEOUT)
+        page = context.new_page()
+        page.problems = []
+        page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
+        page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
+        page.on("response", lambda r: r.status >= 500 and page.problems.append(f"{r.status} from {r.url}"))
+        page.shot = lambda name: shots and page.screenshot(path=str(Path(shots) / f"{name}.png"))
+        page.goto(app[0])
+        yield page
+        browser.close()
+
+
+def count(text: str) -> int:
+    """The first number in text: "2,203 scrobbles since…" -> 2203."""
+    return int(re.search(r"\d[\d,]*", text).group().replace(",", ""))
+
+
+def plays_in(listens: list, year: int) -> int:
+    start = datetime(year, 1, 1, tzinfo=timezone.utc).timestamp()
+    end = datetime(year + 1, 1, 1, tzinfo=timezone.utc).timestamp()
+    return sum(start <= l.ts < end for l in listens)
+
+
+def test_set_up_every_source(page, app):
+    _, info = app
+    page.get_by_role("button", name="Get started").click()
+
+    # Which apps: iTunes is picked already; add the other three.
+    for name in ("Last.fm", "ListenBrainz", "Spotify"):
+        page.locator(".oobe-tile", has_text=name).click()
+    page.shot("01-apps")
+    page.get_by_role("button", name="Continue").click()
+
+    # iTunes: on this computer, found in ~/Music without help.
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="Use this library").click()
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    page.shot("02-itunes")
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="Skip for now").click()
+
+    # Last.fm: a user who doesn't exist first, then the real one.
+    page.locator("#oobe-lastfm-user").fill("nobody")
+    page.get_by_role("button", name="Connect").click()
+    expect = sync_api.expect
+    expect(page.locator(".oobe-result.error")).to_contain_text("no Last.fm user")
+    page.locator("#oobe-lastfm-user").fill(USER)
+    page.get_by_role("button", name="Connect").click()
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["lastfm"]
+    page.shot("03-lastfm")
+    page.get_by_role("button", name="Continue").click()
+
+    # ListenBrainz
+    page.locator("#oobe-listenbrainz-user").fill(USER)
+    page.get_by_role("button", name="Connect").click()
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["listenbrainz"]
+    page.get_by_role("button", name="Continue").click()
+
+    # Spotify: the browser can't pick files, so type the download's path.
+    page.get_by_label("Spotify download").fill(info["spotify"])
+    page.get_by_role("button", name="Import").click()
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["spotify"]
+    page.get_by_role("button", name="Continue").click()
+
+    expect(page.locator(".oobe-summary li")).to_have_count(4)
+    page.shot("04-done")
+    page.get_by_role("button", name="See my stats").click()
+    assert not page.problems, page.problems
+
+
+def test_overview_counts_each_listen_once(page, app):
+    page.locator(".widgets .kpi").first.wait_for()
+    page.wait_for_load_state("networkidle")
+    page.shot("05-overview")
+    # The recap opens on the latest year with listening. Spotify, Last.fm and ListenBrainz overlap
+    # there, but every listen happened once.
+    year = int(re.findall(r"\b20\d\d\b", page.locator(".period-text").first.inner_text())[-1])
+    plays = page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I)))
+    expected = plays_in(listening(info_count(app), START, END), year)
+    assert count(plays.locator(".value").inner_text()) == expected
+    for title in ("Top artist", "Top song", "Time of day", "Day of the week"):
+        expect_visible(page, title)
+    assert not page.problems, page.problems
+
+
+def test_every_page(page):
+    for view, ready in [("charts", ".rows > *"), ("age", "h1, h2"), ("services", ".service-card")]:
+        page.locator(f'.nav-item[data-view="{view}"]').click()
+        page.locator(ready).first.wait_for()
+        page.wait_for_load_state("networkidle")
+        page.shot(f"06-{view}")
+    assert not page.problems, page.problems
+
+
+def test_services_show_each_source_and_sync_again(page, app):
+    _, info = app
+    page.locator('.nav-item[data-view="services"]').click()
+    cards = page.locator(".service-card")
+    sync_api.expect(cards).to_have_count(3)  # Last.fm and ListenBrainz accounts, the Spotify download
+    listens = sorted(count(c.locator(".service-stat", has_text="Listens").inner_text()) for c in cards.all())
+    assert listens == sorted([info["plays"]["lastfm"], info["plays"]["listenbrainz"], info["plays"]["spotify"]])
+
+    lastfm = cards.filter(has_text="Last.fm")
+    lastfm.get_by_role("button", name="Sync now").click()
+    sync_api.expect(lastfm.get_by_role("button", name="Sync now")).to_be_enabled()
+    assert not lastfm.locator(".service-error").count()
+    assert count(lastfm.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["lastfm"]
+    assert not page.problems, page.problems
+
+
+def test_wrapped_draws_every_card(page):
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    page.locator(".card-tile img").first.wait_for()
+    page.wait_for_function("[...document.querySelectorAll('.card-tile img')].length >= 10")
+    # Scroll through so every card loads, then check none came back broken.
+    page.evaluate("document.querySelector('.card-tile:last-of-type')?.scrollIntoView()")
+    page.wait_for_function("[...document.querySelectorAll('.card-tile img')].every((i) => i.complete && i.naturalWidth > 0)")
+    page.shot("07-wrapped")
+    assert not page.problems, page.problems
+
+
+def expect_visible(page, title: str) -> None:
+    sync_api.expect(page.locator(".widgets .card-title, .widgets .label, .widgets h3", has_text=title).first).to_be_visible()
+
+
+def info_count(app) -> int:
+    """How many listens fake_app made; listening() with the same arguments makes them again."""
+    return app[1]["plays"]["unique"]

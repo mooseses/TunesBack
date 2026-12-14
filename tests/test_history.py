@@ -15,7 +15,7 @@ from tunesback.sources.plays import Play, Stopped
 from tunesback.stats.plays import AVERAGE_SONG_MS, Enricher, activity_from_plays, merge, timeline, Listen
 
 from .conftest import track
-from .test_sources import fake_lastfm
+from .fakes import fake_lastfm
 
 
 def ts(*args) -> int:

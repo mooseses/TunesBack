@@ -45,9 +45,39 @@ jobs:
       - name: Run tests
         run: pytest -q
 
+  e2e:
+    # Set-up with every source and every page, in a browser, against fake Last.fm and
+    # ListenBrainz servers (tests/test_e2e.py). Screenshots of each step are kept.
+    name: End-to-end test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -e . pytest playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Run the end-to-end test
+        run: pytest -v tests/test_e2e.py
+        env:
+          TUNESBACK_E2E_SHOTS: e2e-screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-screenshots
+          if-no-files-found: ignore
+
   build:
     name: Build ${{ matrix.name }}
-    needs: test
+    needs: [test, e2e]
     env:
       LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
     strategy:
