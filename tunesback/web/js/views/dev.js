@@ -140,6 +140,7 @@ function dryReport(r) {
       stat("Listens fetched", number(r.plays)),
       stat("New", number(r.new)),
       stat("Already stored", number(r.already_stored)),
+      stat("Renamed or deleted there", number(r.would_remove ?? 0)),
       stat("Requests", `${r.requests}${r.retries ? ` (${r.retries} retried)` : ""}`),
       stat("Network time", `${r.seconds} s`),
       stat("Without album", number(r.without_album)),

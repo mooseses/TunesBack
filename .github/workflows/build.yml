@@ -40,14 +40,44 @@ jobs:
           cache: pip
 
       - name: Install
-        run: pip install -e . pytest
+        run: pip install -e . pytest hypothesis
 
       - name: Run tests
         run: pytest -q
 
+  e2e:
+    # Set-up with every source and every page, in a browser, against fake Last.fm and
+    # ListenBrainz servers (tests/test_e2e.py). Screenshots of each step are kept.
+    name: End-to-end test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -e . pytest playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Run the end-to-end test
+        run: pytest -v tests/test_e2e.py
+        env:
+          TUNESBACK_E2E_SHOTS: e2e-screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-screenshots
+          if-no-files-found: ignore
+
   build:
     name: Build ${{ matrix.name }}
-    needs: test
+    needs: [test, e2e]
     env:
       LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
     strategy:
@@ -354,12 +384,12 @@ jobs:
           tunesback --selftest cards.jpg
           test -s cards.jpg
           ls /usr/share/applications/io.github.mooseses.tunesback.desktop /usr/share/metainfo/io.github.mooseses.tunesback.metainfo.xml
-      # Fails on a missing library, except PulseAudio's: only Qt Multimedia and text to
-      # speech use it, and TunesBack loads neither.
+      # Fails on any missing library. (The build leaves out Qt's audio and speech modules, which
+      # need PulseAudio and VA-API: TunesBack loads neither.)
       - name: Libraries the system doesn't have
         run: |
           sh ldd-scan.sh /opt/tunesback | tee missing.txt
-          if grep -v 'libpulse' missing.txt; then echo "::error::The package needs libraries it doesn't depend on"; exit 1; fi
+          if [ -s missing.txt ]; then echo "::error::The package needs libraries it doesn't depend on"; exit 1; fi
 
   flatpak:
     name: Flatpak

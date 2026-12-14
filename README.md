@@ -121,10 +121,13 @@ up to date.
 
 **Last.fm.** Your user name and a free [API key](https://www.last.fm/api/account/create) (any app name works;
 release builds may include one). The first import fetches your whole history (200 scrobbles a request, a few requests a
-second); you can stop at any time and it carries on later. After that, each launch fetches only what's new. Your
-profile's recent listening must be public.
+second); you can stop at any time and it carries on later. After that, each launch fetches what's new and checks
+the last two weeks again, which picks up listens scrobbled late (an iPod's, once it's plugged in) and titles
+corrected or listens deleted on Last.fm. Your profile's recent listening must be public.
 
-**ListenBrainz.** Just your user name.
+**ListenBrainz.** Just your user name. Syncs work the same way as Last.fm's.
+
+TunesBack only reads from these services: it never scrobbles, edits or deletes anything on your accounts.
 
 **Spotify.** In [Spotify's privacy settings](https://www.spotify.com/account/privacy/), request your **Extended
 streaming history** (it can take a few days), then choose the `.zip` Spotify sends you. The quicker "Account
@@ -141,12 +144,15 @@ On the **Library** page, the recap uses one source or all of them. With several,
 the **same** listening (iTunes scrobbling to Last.fm: each song counts once, from the source with more plays)
 or **separate** listening (your phone and your computer: plays add up).
 
-Songs are matched across sources by title and main artist, ignoring case and accents. Only explicit "feat.",
-"ft.", "featuring", `;` and ` / ` credits are split, so duos like "Simon & Garfunkel" stay together. Versions
-such as "(Remastered)" or "- Live" count as different songs.
+Songs are matched across sources by title and main artist, ignoring case, accents and the way services spell
+the rest differently: curly or straight quotes, an "[Explicit]" tag, featured artists in the title or the artist
+("Song (feat. X)", "Artist feat. X") and "&", "and" or "," between names ("A & B", "A, B"). Remasters, live
+versions, remixes and edits count as different songs. Rankings still show names as the source wrote them, and
+duos like "Simon & Garfunkel" stay together.
 
 Sources that log listens borrow genre, release year, length and artwork from your iTunes library when a song
-is in it, so genres and Listening Age work for them too. Last.fm doesn't record song lengths, so for songs
+is in it, so genres and Listening Age work for them too. Their artwork comes from the music file when it's
+there, otherwise from the service's cover. Last.fm doesn't record song lengths, so for songs
 that aren't in your library, listening time uses an average length and is marked as estimated.
 
 ### New finds
@@ -155,7 +161,9 @@ that aren't in your library, listening time uses an average length and is marked
   the same for artists, once there's at least a month of history before the period.
 - **iTunes:** a song added to your library during the period and played. TunesBack matches songs between readings by
   iTunes' **Persistent ID**, which survives renaming, moving and re-tagging; if IDs changed (a rebuilt
-  library), it falls back to title, artist and album when that's unambiguous, and checks the date added.
+  library), it falls back to title, artist and album when that's unambiguous, then to the same looser matching as
+between sources. A track the library says was added before the period but that still can't be matched is left
+out of the period, rather than counting its whole history in it.
 
 ### Listening Age
 
@@ -210,6 +218,16 @@ pytest                                  # the tests
 tunesback --browser --debug             # in a browser tab, with detailed logging
 pyinstaller packaging/tunesback.spec    # the app, in dist/
 ```
+
+No Last.fm, ListenBrainz or Spotify account? `python -m tests.fake_app` runs TunesBack against fake services in a
+throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes library on its own; use "demo" as
+the Last.fm and ListenBrainz user name and the Spotify folder it prints. `tests/test_e2e.py` clicks through the same
+thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
+
+`tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
+random), and `tests/test_changes.py` covers what changes after a sync: spellings that differ between services, a
+retagged or rebuilt library, covers that break. A known gap gets an `xfail(strict=True)` test (listed by
+`pytest -rx`) until it's fixed. `tests/test_read_only.py` fails if code that could write to a service appears: TunesBack only reads.
 
 ```
 tunesback/

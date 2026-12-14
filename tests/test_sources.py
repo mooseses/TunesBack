@@ -1,9 +1,6 @@
 """Play sources: Spotify downloads, and Last.fm / ListenBrainz against fake servers."""
 import json
-import threading
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -12,6 +9,8 @@ from tunesback.sources import http, spotify
 from tunesback.sources.lastfm import LastFm
 from tunesback.sources.listenbrainz import ListenBrainz
 from tunesback.sources.plays import SourceError, Stopped, sync_history
+
+from .fakes import fake_lastfm, fake_listenbrainz
 
 
 @pytest.fixture(autouse=True)
@@ -27,38 +26,6 @@ def store(tmp_path):
     s = LibraryStore(tmp_path / "library.sqlite")
     yield s
     s.close()
-
-
-class FakeService:
-    """A tiny HTTP server answering from a handler function: handler(path, query) -> (status, body)."""
-
-    def __init__(self, handler):
-        service = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def do_GET(self):
-                url = urlsplit(self.path)
-                query = {k: v[0] for k, v in parse_qs(url.query).items()}
-                service.requests.append((url.path, query))
-                status, body = handler(url.path, query)
-                data = json.dumps(body).encode()
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-        self.requests = []
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
 
 
 # ---------- Spotify ----------
@@ -100,39 +67,6 @@ def test_spotify_account_data_folder(tmp_path):
 
 
 # ---------- Last.fm ----------
-
-def scrobble(i, ts):
-    return {"name": f"Song {i % 7}", "artist": {"name": f"Artist {i % 3}", "#text": ""},
-            "album": {"#text": "Album"}, "date": {"uts": str(ts)},
-            "image": [{"size": "small", "#text": "http://x/small.jpg"}, {"size": "extralarge", "#text": f"http://x/{i}.jpg"}]}
-
-
-def fake_lastfm(scrobbles, fail_once=False):
-    """scrobbles: list of timestamps. Behaves like user.getRecentTracks (newest first, inclusive bounds)."""
-    state = {"failed": False}
-
-    def handler(path, q):
-        if q.get("api_key") != "KEY":
-            return 403, {"error": 10, "message": "Invalid API key"}
-        if q["user"] == "nobody":
-            return 404, {"error": 6, "message": "User not found"}
-        if q["user"] == "private" and q["method"] == "user.getRecentTracks":
-            return 403, {"error": 17, "message": "Login: User requires to be logged in"}
-        if fail_once and not state["failed"]:
-            state["failed"] = True
-            return 500, {"error": 29, "message": "Rate limit exceeded"}
-        if q["method"] == "user.getInfo":
-            return 200, {"user": {"name": q["user"], "playcount": str(len(scrobbles)), "registered": {"unixtime": "1000"}}}
-        low, high = int(q.get("from", 0)), int(q.get("to", 2**40))
-        chosen = sorted((t for t in scrobbles if low <= t <= high), reverse=True)
-        limit, page = int(q.get("limit", 50)), int(q.get("page", 1))
-        tracks = [scrobble(t, t) for t in chosen[(page - 1) * limit: page * limit]]
-        if page == 1 and q.get("from") is None:
-            tracks.insert(0, {**scrobble(0, 0), "@attr": {"nowplaying": "true"}, "date": None})
-        pages = max(1, -(-len(chosen) // limit)) if chosen else 0
-        return 200, {"recenttracks": {"track": tracks, "@attr": {"page": str(page), "totalPages": str(pages), "total": str(len(chosen))}}}
-    return FakeService(handler)
-
 
 def test_lastfm_full_sync_then_catch_up(store):
     times = [1_700_000_000 + i * 600 for i in range(450)]
@@ -194,29 +128,6 @@ def test_lastfm_errors_and_retries(store):
 
 
 # ---------- ListenBrainz ----------
-
-def fake_listenbrainz(times):
-    def listen(ts):
-        return {"listened_at": ts, "recording_msid": str(ts), "track_metadata": {
-            "artist_name": "Artist", "track_name": f"Song {ts % 5}", "release_name": "Album",
-            "additional_info": {"duration_ms": 200000},
-            "mbid_mapping": {"caa_release_mbid": "rel", "caa_id": 42}}}
-
-    def handler(path, q):
-        user = path.split("/")[2]
-        if user != "rob":
-            return 404, {"code": 404, "error": "Cannot find user: " + user}
-        if path.endswith("listen-count"):
-            return 200, {"payload": {"count": len(times)}}
-        count = int(q.get("count", 25))
-        if "min_ts" in q:
-            chosen = sorted(t for t in times if t > int(q["min_ts"]))[:count]
-            chosen.reverse()
-        else:
-            chosen = sorted((t for t in times if t < int(q.get("max_ts", 2**40))), reverse=True)[:count]
-        return 200, {"payload": {"count": len(chosen), "listens": [listen(t) for t in chosen], "user_id": user}}
-    return FakeService(handler)
-
 
 def test_listenbrainz_sync(store):
     times = [1_600_000_000 + i * 300 for i in range(2500)]

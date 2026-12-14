@@ -8,7 +8,7 @@ from tunesback.cards.registry import CARD_TYPES
 from tunesback.sources import http, lastfm
 from tunesback.sources.plays import Stopped
 
-from .test_sources import fake_lastfm
+from .fakes import fake_lastfm
 
 TIMES = [1_700_000_000 + i * 600 for i in range(450)]
 
@@ -176,3 +176,20 @@ def test_window_size_and_first_launch_layout(tmp_path):
     assert settings["window_size"] == [980, 660]
     settings.reset()
     assert settings["window_size"] is None
+
+
+def test_dry_run_reports_listens_deleted_on_the_service_and_keeps_them(api, monkeypatch):
+    times = list(TIMES)
+    s = fake_lastfm(times)
+    monkeypatch.setattr(lastfm, "API", s.url)
+    try:
+        source = api.call("add_account", {"kind": "lastfm", "username": "rj", "api_key": "KEY"})["source"]
+        times.remove(TIMES[-3])
+        report = api.call("dry_run_sync", {"source_id": source["id"]})
+        assert report["outcome"] == "finished" and report["would_remove"] == 1
+        assert api.store.sources()[0]["play_count"] == 450
+        api.call("sync_sources", {"source_id": source["id"]})
+        assert api.store.sources()[0]["play_count"] == 449
+    finally:
+        s.close()
+    assert s.writes == []

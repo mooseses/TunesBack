@@ -31,6 +31,12 @@ a = Analysis(
     hiddenimports=hiddenimports,
     excludes=excludes,
 )
+if sys.platform.startswith("linux"):
+    # Qt's audio, speech and spatial sound come along with the rest of Qt, but TunesBack never
+    # loads them, and they need PulseAudio and VA-API libraries that not every system has.
+    unused = re.compile(r"multimedia|spatialaudio|texttospeech|/libpulse|/libva", re.I)
+    a.binaries = [entry for entry in a.binaries if not unused.search("/" + entry[0])]
+    a.datas = [entry for entry in a.datas if not unused.search("/" + entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(

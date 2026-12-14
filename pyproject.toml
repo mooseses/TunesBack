@@ -20,7 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 qt = ["pywebview[qt]>=5.0"]
-dev = ["pytest>=8", "pyinstaller>=6.6"]
+dev = ["pytest>=8", "hypothesis>=6.100", "pyinstaller>=6.6"]
 
 [project.scripts]
 tunesback = "tunesback.__main__:main"
