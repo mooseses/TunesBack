@@ -37,20 +37,20 @@ def normalize_key(value: Optional[str]) -> str:
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "‛": "'", "ʼ": "'", "′": "'", "´": "'", "`": "'",
                         "“": '"', "”": '"', "„": '"', "″": '"'})
 # Parts of a title that don't make it another song: a featured artist (also credited as an
-# artist by some services), and remaster or explicit tags. Live versions, remixes and edits stay
+# artist by some services) and an explicit tag. Remasters, live versions, remixes and edits stay
 # apart: they're different recordings.
 _TITLE_EXTRAS = re.compile(
     r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]"
     r"|\s+(?:feat\.?|ft\.?|featuring)\s.*$"
-    r"|\s*[(\[][^)\]]*\b(?:remaster(?:ed)?|explicit)\b[^)\]]*[)\]]"
-    r"|\s+-\s+[^-]*\b(?:remaster(?:ed)?|explicit)\b[^-]*$")
+    r"|\s*[(\[]\s*explicit(?:\s+version)?\s*[)\]]"
+    r"|\s+-\s+explicit(?:\s+version)?$")
 # Ways of joining artists' names that services spell differently: "A & B", "A, B", "A and B".
 _ARTIST_JOINS = re.compile(r"\s*(?:&|,|\+|\band\b)\s*")
 
 
 def title_key(title: Optional[str]) -> str:
     """A song title for matching it across services and libraries: normalize_key, with quotes
-    straightened and featured artists and remaster or explicit tags left out."""
+    straightened and featured artists and explicit tags left out (remasters stay apart)."""
     key = normalize_key(title).translate(_QUOTES)
     stripped = _TITLE_EXTRAS.sub("", key).strip()
     return _WHITESPACE.sub(" ", stripped or key)

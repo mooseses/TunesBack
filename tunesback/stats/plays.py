@@ -23,7 +23,7 @@ DISCOVERY_HISTORY_DAYS = 30
 
 def song_key(name: str, artist: str) -> tuple[str, str]:
     """Matches a song across sources: title and main artist, ignoring case, accents, featured
-    artists and remaster tags (see title_key and artist_key)."""
+    artists and explicit tags (see title_key and artist_key)."""
     return title_key(name), main_artist_key(artist)
 
 

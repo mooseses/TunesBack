@@ -53,7 +53,7 @@ class _StartIndex:
 
     def find_loose(self, track: Track, claimed: set[str]) -> Optional[Track]:
         """For a track that was in the library before the period but wasn't found: match it
-        ignoring remaster tags, featured artists and the like (title_key, artist_key), first with
+        ignoring featured artists, quote styles and the like (title_key, artist_key), first with
         the album, then without, when that's unambiguous. Start tracks whose persistent ID is
         still in the library (`claimed`) are someone else's."""
         if self._loose is None:

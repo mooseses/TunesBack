@@ -55,12 +55,11 @@ def test_the_same_song_spelled_differently_counts_once(store, spellings):
 
 
 @pytest.mark.parametrize("spellings", [
-    [("Song (Remastered 2011)", "Artist"), ("Song - Remastered 2011", "Artist")],
-    [("Song - 2011 Remaster", "Artist"), ("Song", "Artist")],
     [("Don't Stop", "Artist"), ("Don’t Stop", "Artist")],
     [("Song (feat. Guest)", "Artist"), ("Song", "Artist feat. Guest")],
     [("Song (with Guest)", "Artist"), ("Song", "Artist")],
     [("Song [Explicit]", "Artist"), ("Song", "Artist")],
+    [("Song - Explicit Version", "Artist"), ("Song", "Artist")],
     [("Song", "Artist & Other"), ("Song", "Artist, Other")],
     [("Song", "Florence + the Machine"), ("Song", "Florence and the Machine")],
 ])
@@ -69,6 +68,11 @@ def test_the_same_song_spelled_differently_by_another_service_counts_once(store,
 
 
 @pytest.mark.parametrize("spellings", [
+    [("Song", "Artist"), ("Song (Remastered 2011)", "Artist")],
+    [("Song", "Artist"), ("Song - 2011 Remaster", "Artist")],
+    [("Song", "Artist"), ("Song [Remastered]", "Artist")],
+    [("Song", "Artist"), ("Song (Explicit Remastered)", "Artist")],
+    [("Song (Remastered 2011)", "Artist"), ("Song (Remastered 2023)", "Artist")],
     [("Song", "Artist"), ("Song (Live)", "Artist")],
     [("Song", "Artist"), ("Song - Live at Wembley", "Artist")],
     [("Song", "Artist"), ("Song (Remix)", "Artist")],
@@ -84,6 +88,7 @@ def test_the_matching_keys():
     assert title_key("Remastered") == "remastered"  # a song called that keeps its name
     assert title_key("(I Can’t Get No) Satisfaction") == "(i can't get no) satisfaction"
     assert title_key("Song feat. X & Y") == "song"
+    assert title_key("Song (2011 Remaster) [Explicit]") == "song (2011 remaster)"
     assert artist_key("Earth, Wind & Fire") == artist_key("Earth, Wind and Fire") == "earth|wind|fire"
     assert artist_key("Simon & Garfunkel") == artist_key("Simon and Garfunkel")
     assert artist_key("Brandy") == "brandy"  # "and" only between words
@@ -125,10 +130,17 @@ def test_a_rebuilt_library_keeps_counts(tmp_path, store):
 
 
 def test_a_rebuilt_and_retagged_library_keeps_counts(tmp_path, store):
-    """New persistent IDs and a remaster tag: matched without the tag."""
+    """New persistent IDs and a featured artist moved into the title: matched without it."""
+    before = track(1, "Song", plays=400, **ADDED)
+    after = {**track(2, "Song (feat. Guest)", plays=402, **ADDED), "Persistent ID": "REBUILT"}
+    assert library_period(tmp_path, store, before, after) == [("Song (feat. Guest)", 2)]
+
+
+def test_a_rebuilt_library_never_matches_a_remaster_to_the_original(tmp_path, store):
+    """A remaster is another recording: an unknown old one isn't taken for the original."""
     before = track(1, "Song", plays=400, **ADDED)
     after = {**track(2, "Song (Remastered)", plays=402, **ADDED), "Persistent ID": "REBUILT"}
-    assert library_period(tmp_path, store, before, after) == [("Song (Remastered)", 2)]
+    assert library_period(tmp_path, store, before, after) == []
 
 
 def test_a_rebuilt_library_track_that_cant_be_matched_doesnt_flood_the_period(tmp_path, store):
@@ -157,11 +169,11 @@ def test_a_remaster_added_during_the_period_counts_its_own_plays(tmp_path, store
 
 
 def test_a_loose_match_never_takes_a_track_still_in_the_library(tmp_path, store):
-    """"Song" is still there under its own ID, so an unknown old "Song (Remastered)" can't be it:
+    """"Song" is still there under its own ID, so an unknown old "Song (feat. Guest)" can't be it:
     subtracting Song's 400 plays from its 500 would make up 100 plays."""
     before = [track(1, "Song", plays=400, **ADDED)]
     after = [track(1, "Song", plays=401, **ADDED),
-             {**track(2, "Song (Remastered)", plays=500, **ADDED), "Persistent ID": "OTHER"}]
+             {**track(2, "Song (feat. Guest)", plays=500, **ADDED), "Persistent ID": "OTHER"}]
     assert library_periods(tmp_path, store, before, after) == {"Song": (1, False)}
 
 

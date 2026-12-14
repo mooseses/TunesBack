@@ -145,10 +145,10 @@ the **same** listening (iTunes scrobbling to Last.fm: each song counts once, fro
 or **separate** listening (your phone and your computer: plays add up).
 
 Songs are matched across sources by title and main artist, ignoring case, accents and the way services spell
-the rest differently: curly or straight quotes, remaster and explicit tags ("Song (Remastered 2011)", "Song -
-2011 Remaster"), featured artists in the title or the artist ("Song (feat. X)", "Artist feat. X") and "&",
-"and" or "," between names ("A & B", "A, B"). Live versions, remixes and edits count as different songs.
-Rankings still show names as the source wrote them, and duos like "Simon & Garfunkel" stay together.
+the rest differently: curly or straight quotes, an "[Explicit]" tag, featured artists in the title or the artist
+("Song (feat. X)", "Artist feat. X") and "&", "and" or "," between names ("A & B", "A, B"). Remasters, live
+versions, remixes and edits count as different songs. Rankings still show names as the source wrote them, and
+duos like "Simon & Garfunkel" stay together.
 
 Sources that log listens borrow genre, release year, length and artwork from your iTunes library when a song
 is in it, so genres and Listening Age work for them too. Their artwork comes from the music file when it's
