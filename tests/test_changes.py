@@ -3,9 +3,7 @@ two services, a library rebuilt or retagged, covers that move or break, a write 
 
 Known gaps are marked xfail(strict=True): when one starts passing, pytest says so.
 """
-import hashlib
 from datetime import datetime
-from pathlib import Path
 
 import pytest
 

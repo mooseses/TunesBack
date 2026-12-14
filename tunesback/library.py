@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS plays (
     UNIQUE (source_id, played_at, track_id)
 );
 CREATE INDEX IF NOT EXISTS plays_by_time ON plays (source_id, played_at);
+CREATE INDEX IF NOT EXISTS plays_by_track ON plays (track_id, played_at);
 """
 
 # Steps from each older schema version to the next.
@@ -299,17 +300,23 @@ class LibraryStore:
             return 0
         with self._lock, self._db:
             tracks: dict[str, Play] = {}
-            for play in plays:
-                tracks.setdefault(_play_key(play), play)
+            for play in plays:  # each track's newest listen in the batch
+                key = _play_key(play)
+                if key not in tracks or play.played_at > tracks[key].played_at:
+                    tracks[key] = play
             # Keep what's known about a track: a later play without a length or art doesn't erase it.
+            # The cover comes from the track's newest listen, whatever order listens arrive in (syncs
+            # fetch some again, newest first or oldest first).
             self._db.executemany(
                 """INSERT INTO tracks (source_id, key, name, artist, album_artist, album, duration_ms, art_url)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (source_id, key) DO UPDATE SET
                      duration_ms = COALESCE(excluded.duration_ms, tracks.duration_ms),
-                     art_url = COALESCE(excluded.art_url, tracks.art_url)""",
-                [(source_id, key, p.name, p.artist, p.album_artist or p.artist, p.album, p.duration_ms, p.art_url)
-                 for key, p in tracks.items()])
+                     art_url = CASE WHEN excluded.art_url IS NOT NULL AND NOT EXISTS (
+                         SELECT 1 FROM plays p WHERE p.track_id = tracks.id AND p.played_at > ?)
+                       THEN excluded.art_url ELSE tracks.art_url END""",
+                [(source_id, key, p.name, p.artist, p.album_artist or p.artist, p.album, p.duration_ms, p.art_url,
+                  p.played_at) for key, p in tracks.items()])
             ids = dict(self._db.execute("SELECT key, id FROM tracks WHERE source_id = ?", (source_id,)).fetchall())
             before = self._db.total_changes
             self._db.executemany(
@@ -339,6 +346,21 @@ class LibraryStore:
                                        WHERE p.source_id = ? AND p.played_at BETWEEN ? AND ?""",
                                     (source_id, start, end)).fetchall()
         return {(r[0], r[1]) for r in rows}
+
+    def remove_plays(self, source_id: int, plays: Iterable[tuple[int, str]]) -> int:
+        """Delete stored listens, given as (played_at, track key), and the tracks left without
+        any. Returns how many listens were deleted."""
+        with self._lock, self._db:
+            before = self._db.total_changes
+            self._db.executemany(
+                """DELETE FROM plays WHERE source_id = ? AND played_at = ?
+                   AND track_id IN (SELECT id FROM tracks WHERE source_id = ? AND key = ?)""",
+                [(source_id, at, source_id, key) for at, key in plays])
+            removed = self._db.total_changes - before
+            self._db.execute("""DELETE FROM tracks WHERE source_id = ?
+                                AND id NOT IN (SELECT track_id FROM plays WHERE source_id = ?)""",
+                             (source_id, source_id))
+        return removed
 
     def forget_plays(self, source_id: int) -> int:
         """Delete a source's listens and sync progress (it then imports everything again)."""

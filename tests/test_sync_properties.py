@@ -7,9 +7,12 @@ five listens so that paging, stopping and resuming are exercised by small histor
 - Stopping a sync anywhere, then syncing again, ends with the same listens as one whole sync.
 - Listens added after a sync arrive with the next one.
 - A sync that fails part way loses nothing: the next one completes it.
+- Changes made on the service in the two weeks each sync re-checks (listens scrobbled late, titles
+  corrected, listens deleted) are followed, and only after a fetch that finished.
+- However few listens the service sends back, a sync never removes more than a few stored ones.
 
-Known gaps are tests marked xfail(strict=True): when one starts passing, pytest says so, and the
-mark comes off.
+Known gaps would be tests marked xfail(strict=True): when one starts passing, pytest says so, and
+the mark comes off.
 """
 import itertools
 from pathlib import Path
@@ -169,7 +172,10 @@ def test_an_account_empty_at_first_then_stopped_during_its_first_import_gets_eve
     assert stored(store, sid) == expected(account.listens)
 
 
-# ---------- known gaps ----------
+# ---------- changes on the service ----------
+
+DAY = 24 * 3600
+
 
 def synced(account, count=12) -> tuple[LibraryStore, int]:
     account.reset([Listen(START + i * 60, *SONGS[i % len(SONGS)], 200_000) for i in range(count)])
@@ -178,35 +184,59 @@ def synced(account, count=12) -> tuple[LibraryStore, int]:
     return store, sid
 
 
-@pytest.mark.xfail(strict=True, reason="Syncs only ask for listens newer than the newest one stored, so a "
-                                       "listen scrobbled late (an iPod's, say) with an earlier time never arrives")
-def test_a_listen_scrobbled_late_arrives(account):
-    store, sid = synced(account)
-    account.listens.insert(3, Listen(START + 3 * 60 + 30, *SONGS[0], 200_000))
+changes = st.lists(st.tuples(st.sampled_from(["late", "edit", "delete"]), st.integers(0, 10_000),
+                             st.integers(0, len(SONGS) - 1)), max_size=8)
+
+
+@PROPERTY
+@given(history=histories, changes=changes, stop_after=st.one_of(st.none(), st.integers(0, 4)))
+def test_changes_on_the_service_in_the_last_two_weeks_are_followed(account, history, changes, stop_after):
+    account.reset(history)
+    store, sid = new_store()
+    sync(store, sid, account)
+    for kind, n, song in changes:
+        if kind == "late":
+            at = START + n * 10 + 1
+            if all(l.ts != at for l in account.listens):
+                account.listens.append(Listen(at, *SONGS[song], 200_000))
+        elif account.listens:
+            at = account.listens[n % len(account.listens)].ts
+            if kind == "edit":
+                edit(account.listens, at, name=SONGS[song][0] + " (Remastered)")
+            else:
+                delete(account.listens, at)
+    try:
+        sync(store, sid, account, stop_after)
+    except Stopped:
+        pass
     sync(store, sid, account)
     assert stored(store, sid) == expected(account.listens)
 
 
-@pytest.mark.xfail(strict=True, reason="Listens already stored are never fetched again, so corrections "
-                                       "made on the service don't reach TunesBack")
+def test_a_listen_scrobbled_late_arrives(account):
+    """Scrobblers can send listens with an earlier time (an iPod's, once it's plugged in)."""
+    store, sid = synced(account)
+    account.listens.insert(3, Listen(START + 3 * 60 + 30, *SONGS[0], 200_000))
+    assert sync(store, sid, account) == 1
+    assert stored(store, sid) == expected(account.listens)
+
+
 def test_a_title_corrected_on_the_service_is_corrected_here(account):
     store, sid = synced(account)
     edit(account.listens, START + 60, name="Song B (Remastered)")
-    sync(store, sid, account)
+    assert sync(store, sid, account) == 0  # the same listen, renamed: not a new one
     assert stored(store, sid) == expected(account.listens)
 
 
-@pytest.mark.xfail(strict=True, reason="Listens deleted on the service stay in TunesBack")
 def test_a_listen_deleted_on_the_service_goes(account):
     store, sid = synced(account)
     delete(account.listens, START + 60)
-    sync(store, sid, account)
+    assert sync(store, sid, account) == 0
     assert stored(store, sid) == expected(account.listens)
 
 
-@pytest.mark.xfail(strict=True, reason="A stopped import fetches the listen it stopped at again; renamed "
-                                       "in between, it's a new track, so the same listen is stored twice")
 def test_a_listen_renamed_during_a_stopped_import_is_stored_once(account):
+    """A stopped import fetches the listen it stopped at again when it carries on."""
     account.reset([Listen(START + i * 60, *SONGS[i % len(SONGS)], 200_000) for i in range(12)])
     store, sid = new_store()
     with pytest.raises(Stopped):
@@ -214,4 +244,70 @@ def test_a_listen_renamed_during_a_stopped_import_is_stored_once(account):
     oldest = store.source(sid)["options"]["sync"]["oldest"]
     edit(account.listens, oldest, name="Renamed")
     sync(store, sid, account)
-    assert len(stored(store, sid)) == len(account.listens)
+    assert stored(store, sid) == expected(account.listens)
+
+
+def test_changes_older_than_two_weeks_wait_for_a_full_sync(account):
+    """Only the last two weeks are checked again on every sync. Resetting the sync (in the developer
+    tools) fetches everything again, which picks up older corrections but not older deletions."""
+    account.reset([Listen(START, *SONGS[0], 200_000), Listen(START + 30 * DAY, *SONGS[1], 200_000),
+                   Listen(START + 30 * DAY + 60, *SONGS[2], 200_000)])
+    store, sid = new_store()
+    sync(store, sid, account)
+    old = expected(account.listens)
+    edit(account.listens, START, name="Song A (Remastered)")
+    sync(store, sid, account)
+    assert stored(store, sid) == old
+    store.set_options(sid, sync={})
+    sync(store, sid, account)
+    assert stored(store, sid) == expected(account.listens)
+
+
+# ---------- the safety rules ----------
+
+def answers_nothing(account):
+    """From now on the service sends empty pages for the re-checked weeks (a glitch)."""
+    if account.kind == "lastfm":
+        empty = {"recenttracks": {"track": [], "@attr": {"page": "1", "totalPages": "0", "total": "0"}}}
+        account.service.faults.append(lambda path, q: (200, empty) if "from" in q else None)
+    else:
+        empty = {"payload": {"count": 0, "listens": [], "user_id": "demo"}}
+        account.service.faults.append(lambda path, q: (200, empty) if "min_ts" in q else None)
+
+
+def test_a_service_sending_nothing_removes_nothing(account, caplog):
+    store, sid = synced(account, count=40)
+    answers_nothing(account)
+    assert sync(store, sid, account) == 0
+    assert stored(store, sid) == expected(account.listens)
+    assert "keeping them" in caplog.text
+
+
+def test_many_listens_deleted_on_the_service_are_kept_here(account):
+    """More than the limit at once looks like a glitch rather than someone tidying up."""
+    store, sid = synced(account, count=40)
+    before = stored(store, sid)
+    for listen in list(account.listens[:30]):
+        delete(account.listens, listen.ts)
+    sync(store, sid, account)
+    assert stored(store, sid) == before
+
+
+def test_a_stopped_sync_removes_nothing(account):
+    store, sid = synced(account)
+    delete(account.listens, START + 60)
+    with pytest.raises(Stopped):
+        sync(store, sid, account, stop_after=1)
+    assert len(stored(store, sid)) == 12
+    sync(store, sid, account)
+    assert stored(store, sid) == expected(account.listens)
+
+
+def test_a_sync_that_fails_part_way_removes_nothing(account):
+    store, sid = synced(account)
+    delete(account.listens, START + 60)
+    seen = itertools.count(1)
+    account.service.fail(503, times=20, when=lambda path, query: next(seen) >= 2)
+    with pytest.raises(SourceError):
+        sync(store, sid, account)
+    assert len(stored(store, sid)) == 12

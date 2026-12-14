@@ -121,10 +121,13 @@ up to date.
 
 **Last.fm.** Your user name and a free [API key](https://www.last.fm/api/account/create) (any app name works;
 release builds may include one). The first import fetches your whole history (200 scrobbles a request, a few requests a
-second); you can stop at any time and it carries on later. After that, each launch fetches only what's new. Your
-profile's recent listening must be public.
+second); you can stop at any time and it carries on later. After that, each launch fetches what's new and checks
+the last two weeks again, which picks up listens scrobbled late (an iPod's, once it's plugged in) and titles
+corrected or listens deleted on Last.fm. Your profile's recent listening must be public.
 
-**ListenBrainz.** Just your user name.
+**ListenBrainz.** Just your user name. Syncs work the same way as Last.fm's.
+
+TunesBack only reads from these services: it never scrobbles, edits or deletes anything on your accounts.
 
 **Spotify.** In [Spotify's privacy settings](https://www.spotify.com/account/privacy/), request your **Extended
 streaming history** (it can take a few days), then choose the `.zip` Spotify sends you. The quicker "Account

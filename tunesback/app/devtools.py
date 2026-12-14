@@ -36,7 +36,7 @@ class DryRun:
         self.limit = limit
         self.batches: list[dict] = []
         self.samples: list[dict] = []
-        self.plays = self.new = self.no_album = self.with_art = 0
+        self.plays = self.new = self.no_album = self.with_art = self.removed = 0
         self.would_save: dict = {}
 
     # The parts of LibraryStore that sync_history uses:
@@ -49,6 +49,16 @@ class DryRun:
     def set_options(self, source_id: int, **changes) -> dict:
         self.would_save = changes
         return changes
+
+    def existing_plays(self, source_id: int, start: int, end: int) -> set:
+        if self.fresh or self.source_id is None:
+            return set()
+        return self.store.existing_plays(self.source_id, start, end)
+
+    def remove_plays(self, source_id: int, plays) -> int:
+        count = len(list(plays))
+        self.removed += count
+        return count
 
     def add_plays(self, source_id: int, plays: list[Play]) -> int:
         if len(self.batches) >= self.limit:
@@ -71,6 +81,7 @@ class DryRun:
         return {
             "outcome": outcome, "mode": "from scratch" if self.fresh else "next sync",
             "batches": self.batches, "plays": self.plays, "new": self.new, "already_stored": self.plays - self.new,
+            "would_remove": self.removed,
             "oldest": min(times) if times else None, "newest": max(times) if times else None,
             "without_album": self.no_album, "with_artwork": self.with_art, "samples": self.samples,
             "would_save": self.would_save.get("sync"), "requests": client_stats.get("requests", 0),
