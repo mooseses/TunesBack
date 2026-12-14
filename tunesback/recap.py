@@ -5,10 +5,9 @@ from datetime import datetime, timedelta
 from typing import Optional, Sequence
 
 from .library import LibraryStore
-from .model import normalize_key
 from .stats.period import period_activity
-from .stats.plays import Enricher, activity_from_plays, merge, song_key, timeline
-from .stats.report import Report, report_from_activity, split_artists
+from .stats.plays import Enricher, activity_from_plays, main_artist_key, merge, song_key, timeline
+from .stats.report import Report, report_from_activity
 
 COUNTER_MODES = ("file", "folder")
 NAMES = {"itunes": "iTunes", "lastfm": "Last.fm", "listenbrainz": "ListenBrainz", "spotify": "Spotify"}
@@ -72,7 +71,7 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
         for row in store.first_plays(ids):
             key = song_key(row["name"], row["artist"])
             first_song[key] = min(first_song.get(key, row["first"]), row["first"])
-            artist = normalize_key(split_artists(row["artist"])[0])
+            artist = main_artist_key(row["artist"])
             first_artist[artist] = min(first_artist.get(artist, row["first"]), row["first"])
             history_start = row["first"] if history_start is None else min(history_start, row["first"])
         start_ts = int(start.timestamp()) if start else None

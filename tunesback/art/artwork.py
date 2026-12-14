@@ -15,6 +15,7 @@ from typing import Optional
 import mutagen
 from PIL import Image
 
+from ..model import LOCATION_SEPARATOR
 from .locations import resolve_location
 
 log = logging.getLogger(__name__)
@@ -65,7 +66,10 @@ def _remote_bytes(url: str) -> Optional[bytes]:
     cached = REMOTE_CACHE / (hashlib.sha1(url.encode()).hexdigest() + ".img") if REMOTE_CACHE else None
     if cached is not None and cached.exists():
         try:
-            return cached.read_bytes()
+            data = cached.read_bytes()
+            if _is_image(data):
+                return data
+            cached.unlink()  # an error page kept by an older version: fetch the cover again
         except OSError:
             pass
     from ..sources.http import USER_AGENT, ssl_context
@@ -76,6 +80,10 @@ def _remote_bytes(url: str) -> Optional[bytes]:
     except (OSError, ValueError) as e:
         log.debug("Couldn't download artwork %s: %s", url, e)
         return None
+    if not _is_image(data):
+        # An error page answered with 200, a cut-off download: not kept, so it's tried again later.
+        log.debug("Not an image at %s", url)
+        return None
     if cached is not None:
         try:
             cached.parent.mkdir(parents=True, exist_ok=True)
@@ -83,6 +91,15 @@ def _remote_bytes(url: str) -> Optional[bytes]:
         except OSError:
             pass
     return data
+
+
+def _is_image(data: bytes) -> bool:
+    try:
+        with Image.open(BytesIO(data)) as image:
+            image.verify()
+        return True
+    except Exception:
+        return False
 
 
 def _decode(data: bytes, max_size: Optional[int]) -> Image.Image:
@@ -93,12 +110,26 @@ def _decode(data: bytes, max_size: Optional[int]) -> Image.Image:
     return image.convert("RGB")
 
 
+def places(location: Optional[str]) -> list[str]:
+    """The places a location lists, best first (see model.artwork_locations)."""
+    return [p for p in (location or "").split(LOCATION_SEPARATOR) if p]
+
+
 def load_artwork(location: Optional[str], max_size: Optional[int] = None) -> Optional[Image.Image]:
-    """Artwork for a library location (or a cover's web address), or None.
+    """Artwork for a library location (or a cover's web address), or None. A location listing
+    several places gives the artwork from the first that has some.
 
     With `max_size`, JPEGs are decoded at a reduced scale, which is several
     times faster than decoding a large cover and shrinking it afterwards.
     """
+    for place in places(location):
+        image = _load_one(place, max_size)
+        if image is not None:
+            return image
+    return None
+
+
+def _load_one(location: str, max_size: Optional[int]) -> Optional[Image.Image]:
     if is_remote(location):
         data = _remote_bytes(location)
         try:
@@ -177,6 +208,13 @@ class ThumbnailCache:
         return self._dir / (hashlib.sha1(key.encode("utf-8", "surrogatepass")).hexdigest() + ".jpg")
 
     def _load(self, location: str) -> Optional[str]:
+        for place in places(location):
+            uri = self._load_one(place)
+            if uri is not None:
+                return uri
+        return None
+
+    def _load_one(self, location: str) -> Optional[str]:
         if is_remote(location):
             image = load_artwork(location, self._size * 2)
             return _thumbnail_uri(image, self._size) if image else None

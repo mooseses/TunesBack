@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Iterable, Mapping, Optional, Sequence
 
-from ..model import Track, normalize_key
+from ..model import Track, artist_key, artwork_locations, normalize_key, title_key
 from .period import TrackActivity
 from .report import split_artists
 
@@ -22,8 +22,13 @@ DISCOVERY_HISTORY_DAYS = 30
 
 
 def song_key(name: str, artist: str) -> tuple[str, str]:
-    """Matches a song across sources: title and main artist, ignoring case and accents."""
-    return normalize_key(name), normalize_key(split_artists(artist)[0] if artist else "")
+    """Matches a song across sources: title and main artist, ignoring case, accents, featured
+    artists and remaster tags (see title_key and artist_key)."""
+    return title_key(name), main_artist_key(artist)
+
+
+def main_artist_key(artist: str) -> str:
+    return artist_key(split_artists(artist)[0] if artist else "")
 
 
 @dataclass(frozen=True)
@@ -100,7 +105,9 @@ def activity_from_plays(rows: Sequence[Mapping], enricher: Enricher,
             genre=first["genre"] or (info.genre if info else None),
             year=first["year"] or (info.year if info else None),
             duration_ms=length or AVERAGE_SONG_MS, play_count=plays, skip_count=skips, date_added=None,
-            location=(info.location if info and info.location else None) or first["location"] or first["art_url"])
+            # The library's file first; the service's cover in case the file isn't there (a library
+            # copied from another computer) or has no artwork.
+            location=artwork_locations(info.location if info else None, first["location"], first["art_url"]))
         is_new = False
         if first_played is not None and period_start is not None and plays:
             seen = first_played.get(song_key(first["name"], first["artist"]))
@@ -202,7 +209,7 @@ def timeline(listens: Sequence[Listen], start: Optional[datetime], end: Optional
     discoveries = None
     if first_played_artist is not None and start is not None and history_start is not None \
             and history_start <= start.timestamp() - DISCOVERY_HISTORY_DAYS * 86400:
-        new_artists = [a for a in artist_plays if first_played_artist.get(normalize_key(a), 0) >= start.timestamp()]
+        new_artists = [a for a in artist_plays if first_played_artist.get(main_artist_key(a), 0) >= start.timestamp()]
         top = sorted(new_artists, key=lambda a: -artist_plays[a])[:5]
         discoveries = {"artists": len(new_artists), "top": [{"name": a, "plays": artist_plays[a]} for a in top]}
 

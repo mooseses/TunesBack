@@ -144,12 +144,15 @@ On the **Library** page, the recap uses one source or all of them. With several,
 the **same** listening (iTunes scrobbling to Last.fm: each song counts once, from the source with more plays)
 or **separate** listening (your phone and your computer: plays add up).
 
-Songs are matched across sources by title and main artist, ignoring case and accents. Only explicit "feat.",
-"ft.", "featuring", `;` and ` / ` credits are split, so duos like "Simon & Garfunkel" stay together. Versions
-such as "(Remastered)" or "- Live" count as different songs.
+Songs are matched across sources by title and main artist, ignoring case, accents and the way services spell
+the rest differently: curly or straight quotes, remaster and explicit tags ("Song (Remastered 2011)", "Song -
+2011 Remaster"), featured artists in the title or the artist ("Song (feat. X)", "Artist feat. X") and "&",
+"and" or "," between names ("A & B", "A, B"). Live versions, remixes and edits count as different songs.
+Rankings still show names as the source wrote them, and duos like "Simon & Garfunkel" stay together.
 
 Sources that log listens borrow genre, release year, length and artwork from your iTunes library when a song
-is in it, so genres and Listening Age work for them too. Last.fm doesn't record song lengths, so for songs
+is in it, so genres and Listening Age work for them too. Their artwork comes from the music file when it's
+there, otherwise from the service's cover. Last.fm doesn't record song lengths, so for songs
 that aren't in your library, listening time uses an average length and is marked as estimated.
 
 ### New finds
@@ -158,7 +161,9 @@ that aren't in your library, listening time uses an average length and is marked
   the same for artists, once there's at least a month of history before the period.
 - **iTunes:** a song added to your library during the period and played. TunesBack matches songs between readings by
   iTunes' **Persistent ID**, which survives renaming, moving and re-tagging; if IDs changed (a rebuilt
-  library), it falls back to title, artist and album when that's unambiguous, and checks the date added.
+  library), it falls back to title, artist and album when that's unambiguous, then to the same looser matching as
+between sources. A track the library says was added before the period but that still can't be matched is left
+out of the period, rather than counting its whole history in it.
 
 ### Listening Age
 
@@ -221,8 +226,8 @@ thing in a browser: install `playwright` and run `playwright install chromium` t
 
 `tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
 random), and `tests/test_changes.py` covers what changes after a sync: spellings that differ between services, a
-retagged or rebuilt library, covers that break. Known gaps are `xfail(strict=True)` tests, listed with
-`pytest -rx`. `tests/test_read_only.py` fails if code that could write to a service appears: TunesBack only reads.
+retagged or rebuilt library, covers that break. A known gap gets an `xfail(strict=True)` test (listed by
+`pytest -rx`) until it's fixed. `tests/test_read_only.py` fails if code that could write to a service appears: TunesBack only reads.
 
 ```
 tunesback/

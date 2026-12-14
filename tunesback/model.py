@@ -34,6 +34,45 @@ def normalize_key(value: Optional[str]) -> str:
     return "".join(c for c in folded if not unicodedata.combining(c))
 
 
+_QUOTES = str.maketrans({"’": "'", "‘": "'", "‛": "'", "ʼ": "'", "′": "'", "´": "'", "`": "'",
+                        "“": '"', "”": '"', "„": '"', "″": '"'})
+# Parts of a title that don't make it another song: a featured artist (also credited as an
+# artist by some services), and remaster or explicit tags. Live versions, remixes and edits stay
+# apart: they're different recordings.
+_TITLE_EXTRAS = re.compile(
+    r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]"
+    r"|\s+(?:feat\.?|ft\.?|featuring)\s.*$"
+    r"|\s*[(\[][^)\]]*\b(?:remaster(?:ed)?|explicit)\b[^)\]]*[)\]]"
+    r"|\s+-\s+[^-]*\b(?:remaster(?:ed)?|explicit)\b[^-]*$")
+# Ways of joining artists' names that services spell differently: "A & B", "A, B", "A and B".
+_ARTIST_JOINS = re.compile(r"\s*(?:&|,|\+|\band\b)\s*")
+
+
+def title_key(title: Optional[str]) -> str:
+    """A song title for matching it across services and libraries: normalize_key, with quotes
+    straightened and featured artists and remaster or explicit tags left out."""
+    key = normalize_key(title).translate(_QUOTES)
+    stripped = _TITLE_EXTRAS.sub("", key).strip()
+    return _WHITESPACE.sub(" ", stripped or key)
+
+
+def artist_key(artist: Optional[str]) -> str:
+    """An artist credit for matching across services: "A & B", "A, B" and "A and B" match."""
+    key = normalize_key(artist).translate(_QUOTES)
+    return "|".join(part for part in _ARTIST_JOINS.split(key) if part) or key
+
+
+# A track's artwork location can list several places, one per line, best first: the music file
+# in the library, then a cover's web address from a service, say. The first that has artwork wins.
+LOCATION_SEPARATOR = "\n"
+
+
+def artwork_locations(*places: Optional[str]) -> Optional[str]:
+    """Places to find a track's artwork, best first, as one location (None when there are none)."""
+    unique = dict.fromkeys(p for p in places if p)
+    return LOCATION_SEPARATOR.join(unique) or None
+
+
 @dataclass(frozen=True, slots=True)
 class Track:
     """A track as it appears in one library snapshot, with cumulative counters."""
@@ -49,7 +88,7 @@ class Track:
     play_count: int
     skip_count: int
     date_added: Optional[datetime]
-    location: Optional[str]  # raw file:// URI exactly as stored in the library
+    location: Optional[str]  # raw file:// URI as stored in the library (or artwork_locations())
 
     @property
     def match_key(self) -> tuple[str, str, str]:
