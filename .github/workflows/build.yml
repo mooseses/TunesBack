@@ -449,6 +449,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: assets
+          pattern: TunesBack-*  # the downloads only, not the end-to-end screenshots
           merge-multiple: true
       - name: Publish the release
         env:
