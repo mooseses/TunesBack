@@ -5,8 +5,8 @@
 
 **Your year in music, from the apps you already use.**
 
-A Wrapped-style recap for iTunes and Apple Music libraries, Last.fm, ListenBrainz and Spotify,
-worked out entirely on your computer.
+A Wrapped-style recap for iTunes and Apple Music libraries, foobar2000, Rockbox players, Last.fm,
+ListenBrainz and Spotify, worked out entirely on your computer.
 
 [![Latest release](https://img.shields.io/github/v/release/mooseses/TunesBack?include_prereleases&label=download)](https://github.com/mooseses/TunesBack/releases)
 [![Build](https://github.com/mooseses/TunesBack/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mooseses/TunesBack/actions/workflows/build.yml)
@@ -28,8 +28,8 @@ worked out entirely on your computer.
 Spotify has Wrapped and Apple Music has Replay. But if you keep your own music library, listen on an iPod,
 or spread your listening over several apps, nobody tells you what your year sounded like.
 
-TunesBack does. Point it at your iTunes or Apple Music library, your Last.fm or ListenBrainz profile, or your
-Spotify history download, and it shows your top songs, artists, albums and genres, when you listen, which era
+TunesBack does. Point it at your iTunes or Apple Music library, foobar2000's playback statistics, a Rockbox
+player, your Last.fm or ListenBrainz profile, or your Spotify history download, and it shows your top songs, artists, albums and genres, when you listen, which era
 your music comes from, and turns it all into cards you can share. Use one source or combine them without counting the
 same listen twice.
 
@@ -119,6 +119,22 @@ finds the library on this computer or a network drive; otherwise point it to the
 Windows, *Edit → Preferences → Advanced → Share iTunes Library XML with other applications* keeps the file
 up to date.
 
+**foobar2000.** foobar2000's Playback Statistics count plays per song. Export them with **Library →
+Playback Statistics → Export statistics** and choose the file, or a folder you save exports into. Like iTunes,
+each export is a reading: export again now and then (over the same file is fine) and TunesBack compares them.
+The export names files rather than songs, so TunesBack reads titles and artists from the files' tags the first
+time (from their names and folders when a file isn't on this computer) and remembers them.
+
+**Rockbox.** Connect the player and TunesBack finds it. It reads, and never changes, three things a Rockbox
+player can keep: the **playback log** (Rockbox 4: *Settings → Playback Settings → Logging*), the
+**scrobbler log** the Last.fm Scrobbler plugin writes, and the **database's play counts** (*Settings → General
+Settings → Database → Gather Runtime Data*). Logged listens are kept by TunesBack, so they stay after the
+plugin moves the log or a desktop scrobbler empties it, and a listen found in several logs counts once. A
+player with only its database works like iTunes, with a reading each time it's connected. The player's clock
+has no time zone, so its times are taken to be in this computer's; players without a clock log no times, and
+those listens are left out. Open TunesBack with the player plugged in now and then; it finds it again on
+another drive letter or mount point.
+
 **Last.fm.** Your user name and a free [API key](https://www.last.fm/api/account/create) (any app name works;
 release builds may include one). The first import fetches your whole history (200 scrobbles a request, a few requests a
 second); you can stop at any time and it carries on later. After that, each launch fetches what's new and checks
@@ -159,7 +175,7 @@ that aren't in your library, listening time uses an average length and is marked
 
 - **Last.fm, ListenBrainz and Spotify:** a song whose first play ever falls in the period. **Discoveries** do
   the same for artists, once there's at least a month of history before the period.
-- **iTunes:** a song added to your library during the period and played. TunesBack matches songs between readings by
+- **iTunes, foobar2000 and a Rockbox database:** a song added to your library during the period and played. TunesBack matches songs between readings by
   iTunes' **Persistent ID**, which survives renaming, moving and re-tagging; if IDs changed (a rebuilt
   library), it falls back to title, artist and album when that's unambiguous, then to the same looser matching as
 between sources. A track the library says was added before the period but that still can't be matched is left
@@ -219,9 +235,10 @@ tunesback --browser --debug             # in a browser tab, with detailed loggin
 pyinstaller packaging/tunesback.spec    # the app, in dist/
 ```
 
-No Last.fm, ListenBrainz or Spotify account? `python -m tests.fake_app` runs TunesBack against fake services in a
-throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes library on its own; use "demo" as
-the Last.fm and ListenBrainz user name and the Spotify folder it prints. `tests/test_e2e.py` clicks through the same
+No Last.fm, ListenBrainz or Spotify account, or no Rockbox player? `python -m tests.fake_app` runs TunesBack
+against fake services in a throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes
+library and a fake Rockbox player on its own; use "demo" as the Last.fm and ListenBrainz user name, and the
+Spotify folder and foobar2000 export it prints. `tests/test_e2e.py` clicks through the same
 thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
 
 `tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
@@ -229,9 +246,14 @@ random), and `tests/test_changes.py` covers what changes after a sync: spellings
 retagged or rebuilt library, covers that break. A known gap gets an `xfail(strict=True)` test (listed by
 `pytest -rx`) until it's fixed. `tests/test_read_only.py` fails if code that could write to a service appears: TunesBack only reads.
 
+`tests/players.py` writes Rockbox drives and foobar2000 exports byte for byte as the real ones are written (the
+database in every version and byte order), and plays the scrobbler plugin and a desktop scrobbler.
+`tests/test_players.py` walks players through rotated, moved, uploaded and deleted logs, a rebuilt database and
+random histories (Hypothesis), checking that every listen counts once and that nothing on the player changes.
+
 ```
 tunesback/
-  sources/     iTunes libraries; Last.fm, ListenBrainz and Spotify listens
+  sources/     iTunes libraries, foobar2000 statistics, Rockbox players; Last.fm, ListenBrainz and Spotify listens
   library.py   TunesBack's store: library readings and every listen (SQLite)
   recap.py     a report from any mix of sources over a period
   stats/       period activity, rankings, Listening Age, when you listen

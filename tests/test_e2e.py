@@ -199,3 +199,42 @@ def expect_visible(page, title: str) -> None:
 def info_count(app) -> int:
     """How many listens fake_app made; listening() with the same arguments makes them again."""
     return app[1]["plays"]["unique"]
+
+
+def test_add_foobar2000_and_a_rockbox_player(page, app):
+    _, info = app
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.get_by_role("button", name="Add source").click()
+    page.locator(".oobe-tile", has_text="iTunes").click()  # picked already: not this time
+    for name in ("foobar2000", "Rockbox"):
+        page.locator(".oobe-tile", has_text=name).click()
+    page.get_by_role("button", name="Continue").click()
+
+    # foobar2000: the browser can't pick files, so type the export's path.
+    page.get_by_label("foobar2000 statistics").fill(info["foobar2000"])
+    page.get_by_role("button", name="Use this").click()
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    expect(page.locator(".oobe-lead")).to_contain_text(f"4 songs and {info['plays']['foobar2000']} plays")
+    page.shot("08-foobar2000")
+    page.get_by_role("button", name="Continue").click()
+
+    # Rockbox: found among the connected drives without help.
+    expect(page.locator(".oobe-candidate")).to_have_count(1)
+    expect(page.locator(".oobe-candidate")).to_contain_text("ipodvideo")
+    page.shot("09-rockbox-found")
+    page.get_by_role("button", name="Use this player").click()
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["rockbox"]
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator(".oobe-summary li")).to_have_count(2)
+    page.get_by_role("button", name="See my stats").click()
+
+    page.locator('.nav-item[data-view="setup"]').click()
+    rows = page.locator(".source-row")
+    expect(rows.filter(has_text="Rockbox")).to_contain_text(f"{info['plays']['rockbox']} listens")
+    expect(rows.filter(has_text="foobar2000")).to_contain_text("1 reading")
+    page.wait_for_load_state("networkidle")
+    expect(rows.filter(has_text="Rockbox")).to_be_visible()
+    page.shot("10-library")
+    assert not page.problems, page.problems

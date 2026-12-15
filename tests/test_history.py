@@ -173,7 +173,7 @@ def test_spotify_import_and_recap(api, tmp_path):
     assert api.settings["setup_done"] is True
     [source] = api.call("library", {})["sources"]
     assert source["play_count"] == 7 and not source["counter"]
-    assert api.call("refresh_readings", {}) == {"new": 0, "problems": []}
+    assert api.call("refresh_readings", {}) == {"new": 0, "listens": 0, "problems": []}
 
     report = api.call("analyze", {"sources": [source["id"]], "period": {"start": "2025-01-01", "end": "2025-01-31"}})["report"]
     assert report["total_plays"] == 3 and report["mode"] == "compare" and report["timeline"]["total"] == 3

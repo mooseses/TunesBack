@@ -3,7 +3,8 @@
 //
 // After "Which music apps do you use?", each app you picked adds its own
 // steps: iTunes looks for the library on this computer or a network drive,
-// Last.fm and ListenBrainz ask for a user name, Spotify for its download.
+// Last.fm and ListenBrainz ask for a user name, Spotify for its download,
+// foobar2000 for its exported statistics, Rockbox for the player's drive.
 
 import { openPrivacy, serviceNote } from "../about.js";
 import { brandIcon, hasBrand } from "../brands.js";
@@ -16,8 +17,10 @@ const STEPS_FOR = {
   lastfm: ["lastfm"],
   listenbrainz: ["listenbrainz"],
   spotify: ["spotify"],
+  foobar2000: ["foobar2000"],
+  rockbox: ["rockbox"],
 };
-const TINTS = { itunes: "#e0284f", lastfm: "#d51007", listenbrainz: "#eb743b", spotify: "#1db954" };
+const TINTS = { itunes: "#e0284f", lastfm: "#d51007", listenbrainz: "#eb743b", spotify: "#1db954", rockbox: "#3b6fd6" };
 const OTHER_TINTS = ["#7b61ff", "#0ea5a4", "#f59e0b", "#3b82f6", "#ec4899", "#22c55e", "#8b5cf6", "#f97316"];
 const LINKS = {
   spotifyPrivacy: "https://www.spotify.com/account/privacy/",
@@ -91,7 +94,7 @@ const previous = () => order()[order().indexOf(flow.step) - 1] ?? "apps";
 
 function show(direction = "forward") {
   const body = { welcome, apps, location, find, history, lastfm: () => account("lastfm"),
-    listenbrainz: () => account("listenbrainz"), spotify, done }[flow.step]();
+    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, done }[flow.step]();
   const page = h(`div.oobe-step.enter-${direction}`, body);
   const dots = flow.only ? flow.queue : ["apps", ...flow.queue];
   const progress = dots.length > 1 && dots.includes(flow.step) && h("div.oobe-progress", { "aria-label": `Step ${dots.indexOf(flow.step) + 1} of ${dots.length}` },
@@ -528,6 +531,168 @@ function spotify() {
     serviceNote("spotify"),
     s.error && h("p.oobe-result.error", s.error),
     footer(back(), flow.only ? h("span") : h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
+  ];
+}
+
+// ---------- foobar2000 ----------
+
+function foobar() {
+  const f = (flow.accounts.foobar2000 ||= { status: "form", error: null, result: null });
+  if (f.status === "reading") {
+    return h("div.oobe-center",
+      h("div.spinner.oobe-spinner"),
+      h("h2.oobe-heading", "Reading your statistics…"),
+      h("p.oobe-sub", "The first time, TunesBack reads each song's tags from its file. Big libraries take a minute."));
+  }
+  if (f.status === "done") {
+    const r = f.result;
+    return h("div.oobe-center",
+      h("div.oobe-success", icon("check")),
+      h("h2.oobe-heading", "Got it!"),
+      h("p.oobe-lead", h("b", number(r.tracks)), " songs and ", h("b", number(r.plays)), " plays"),
+      h("p.oobe-sub", r.source.mode === "folder"
+        ? `Read ${r.readings} export${r.readings === 1 ? "" : "s"} from ${r.source.path}. New exports saved there are picked up automatically.`
+        : `From ${r.source.path}. Export to it again now and then: TunesBack reads it each time it changes.`),
+      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, flow.only ? "Done" : "Continue", icon("arrow")));
+  }
+  const use = async (path) => {
+    if (!path) return;
+    f.status = "reading";
+    f.error = null;
+    show("none");
+    const result = await call("add_library", { path, kind: "foobar2000" });
+    if (result.error) {
+      f.status = "form";
+      f.error = result.error;
+    } else {
+      f.status = "done";
+      f.result = result;
+      flow.added.push(`${number(result.tracks)} songs from foobar2000`);
+    }
+    if (flow.step === "foobar2000") show("none");
+  };
+  const pathInput = h("input.input", { type: "text", placeholder: "Path to the exported .xml file, or a folder of them", spellcheck: "false", "aria-label": "foobar2000 statistics" });
+  return [
+    h("h2.oobe-heading", "Add your foobar2000 statistics"),
+    h("p.oobe-sub", "foobar2000 counts how often you play each song. TunesBack reads those counts from an export, and compares exports over time."),
+    h("details.oobe-help", { open: true },
+      h("summary", "How do I export them?"),
+      h("ol",
+        h("li", "In foobar2000, choose Library → Playback Statistics → Export statistics."),
+        h("li", "Save the file somewhere easy to find, like your Music folder."),
+        h("li", "Export again now and then, over the same file or into one folder: each export is another point in time to compare.")),
+      h("p.hint", "Older foobar2000 versions need the Playback Statistics component (foo_playcount) for this menu.")),
+    state.info.desktop
+      ? h("div.oobe-options",
+        h("button.oobe-option", { type: "button", onclick: async () => use((await call("pick_file", { kind: "foobar2000" })).path) },
+          h("span.oobe-option-icon", icon("song")), h("b", "Choose the export"), h("small", "The .xml file foobar2000 saved")),
+        h("button.oobe-option", { type: "button", onclick: async () => use((await call("pick_folder")).path) },
+          h("span.oobe-option-icon", icon("folder")), h("b", "Choose a folder of exports"), h("small", "Every export in it becomes a reading")))
+      : h("div.folder-row", pathInput, h("button.btn.btn-primary", { onclick: () => use(pathInput.value.trim()) }, "Use this")),
+    f.error && h("p.oobe-result.error", f.error),
+    footer(back(), flow.only ? h("span") : h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
+  ];
+}
+
+// ---------- Rockbox ----------
+
+const RECORDS = { playback: "Playback log", scrobbler: "Scrobbler log", database: "Database" };
+
+function player() {
+  const p = (flow.accounts.rockbox ||= { status: "idle", players: [], selected: null, error: null, result: null });
+  if (p.status === "idle") {
+    p.status = "searching";
+    call("discover", { kind: "rockbox" }).then((r) => {
+      p.players = r.candidates || [];
+      p.selected = p.players[0]?.path ?? null;
+      p.status = p.players.length ? "found" : "form";
+      if (flow.step === "rockbox") show("none");
+    });
+  }
+  if (p.status === "searching") {
+    return h("div.oobe-center",
+      h("div.oobe-radar", h("span"), h("span"), h("span"), icon("player")),
+      h("h2.oobe-heading", "Looking for your player…"),
+      h("p.oobe-sub", "Checking the drives connected to this computer."));
+  }
+  if (p.status === "reading") {
+    return h("div.oobe-center",
+      h("div.spinner.oobe-spinner"),
+      h("h2.oobe-heading", "Reading your player…"),
+      h("p.oobe-sub", "Its logs and its database. Players are slow drives, so this takes a moment."));
+  }
+  if (p.status === "done") {
+    const r = p.result;
+    const since = r.source.first_play ? [" since ", h("b", shortDate(new Date(r.source.first_play * 1000).toISOString()))] : "";
+    return h("div.oobe-center",
+      h("div.oobe-success", icon("check")),
+      h("h2.oobe-heading", "Got it!"),
+      r.source.play_count
+        ? h("p.oobe-lead", h("b", number(r.source.play_count)), " listens", since)
+        : h("p.oobe-lead", h("b", number(r.tracks)), " songs and ", h("b", number(r.plays)), " plays"),
+      h("p.oobe-sub", "Connect the player now and then: TunesBack reads it whenever it opens with the player plugged in, and keeps every listen even after the logs are emptied."),
+      r.undated > 0 && h("p.oobe-fine", `${number(r.undated)} listens had no time (the player has no clock), so they're left out.`),
+      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, flow.only ? "Done" : "Continue", icon("arrow")));
+  }
+  const use = async (path) => {
+    if (!path) return;
+    p.status = "reading";
+    p.error = null;
+    show("none");
+    const result = await call("add_library", { path, kind: "rockbox" });
+    if (result.error) {
+      p.status = p.players.length ? "found" : "form";
+      p.error = result.error;
+    } else {
+      p.status = "done";
+      p.result = result;
+      flow.added.push(result.source.play_count ? `${number(result.source.play_count)} listens from Rockbox` : `${number(result.tracks)} songs from Rockbox`);
+    }
+    if (flow.step === "rockbox") show("none");
+  };
+  const help = h("details.oobe-help", { open: p.status === "form" },
+    h("summary", "What does TunesBack read?"),
+    h("ul",
+      h("li", h("b", "The playback log"), " (Rockbox 4): Settings → Playback Settings → Logging. Every track you play, with its time."),
+      h("li", h("b", "The scrobbler log"), ", if you use the Last.fm Scrobbler plugin."),
+      h("li", h("b", "The database's play counts"), ": Settings → General Settings → Database → Gather Runtime Data.")),
+    h("p.hint", "TunesBack only reads the player. It never changes or deletes anything on it."));
+  const pathInput = h("input.input", { type: "text", placeholder: state.info.platform === "Windows" ? "The player's drive, e.g. E:\\" : "Where the player is mounted, e.g. /media/you/IPOD", spellcheck: "false", "aria-label": "Player drive" });
+  const manual = state.info.desktop
+    ? h("div.oobe-options",
+      h("button.oobe-option", { type: "button", onclick: async () => use((await call("pick_folder")).path) },
+        h("span.oobe-option-icon", icon("folder")), h("b", "Choose the player's drive"), h("small", "The drive with the .rockbox folder")))
+    : h("div.folder-row", pathInput, h("button.btn.btn-primary", { onclick: () => use(pathInput.value.trim()) }, "Use this"));
+  const again = h("button.btn", { onclick: () => { p.status = "idle"; show("none"); } }, icon("refresh"), "Search again");
+  if (p.status === "found") {
+    return [
+      h("h2.oobe-heading", p.players.length > 1 ? "We found a few players" : "We found your player"),
+      h("p.oobe-sub", "Choose the one you listen with."),
+      h("div.oobe-candidates", p.players.map((c) => {
+        const card = h(`button.oobe-candidate${p.selected === c.path ? ".picked" : ""}`, { type: "button" },
+          h("span.oobe-radio"),
+          h("span.oobe-candidate-text",
+            h("b", c.note ? `Rockbox · ${c.note}` : "Rockbox player"),
+            h("small", { title: c.path }, c.path),
+            h("small", c.logs?.length ? c.logs.map((l) => RECORDS[l] || l).join(" · ") : "Nothing recorded yet: see below")));
+        card.addEventListener("click", () => { p.selected = c.path; show("none"); });
+        return card;
+      })),
+      help,
+      p.error && h("p.oobe-result.error", p.error),
+      footer(back(), h("div.oobe-footer-group",
+        again,
+        h("button.btn.btn-primary", { disabled: !p.selected, onclick: () => use(p.selected) }, "Use this player"))),
+    ];
+  }
+  return [
+    h("h2.oobe-heading", p.error ? "That didn't work" : "Connect your player"),
+    h("p.oobe-sub", p.error || "TunesBack couldn't see a Rockbox player. Plug it in and search again, or choose its drive."),
+    manual,
+    help,
+    footer(back(), h("div.oobe-footer-group",
+      !flow.only && h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
+      again)),
   ];
 }
 

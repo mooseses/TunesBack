@@ -25,6 +25,10 @@ class Play:
     album_artist: Optional[str] = None
     duration_ms: Optional[int] = None  # the track's full length, when known
     art_url: Optional[str] = None
+    # What a player that keeps the music itself knows (Rockbox): the file, for its artwork.
+    genre: Optional[str] = None
+    year: Optional[int] = None
+    location: Optional[str] = None
 
     @classmethod
     def make(cls, name, artist, album, played_at, **kw) -> Optional["Play"]:

@@ -1,8 +1,9 @@
 // Library: the sources TunesBack reads, and the period to recap.
 //
-// Counter sources (iTunes) are compared between two readings. Sources that
-// log every listen (Last.fm, ListenBrainz, Spotify) take any date range, and
-// so does "All sources" when there's more than one.
+// Counter sources (iTunes, foobar2000, a Rockbox database) are compared
+// between two readings. Sources that log every listen (Last.fm, ListenBrainz,
+// Spotify, a Rockbox player's logs) take any date range, and so does
+// "All sources" when there's more than one.
 
 import { call } from "../api.js";
 import { navigate, render as renderApp, runAnalysis, saveSettings, state } from "../app.js";
@@ -10,7 +11,7 @@ import { brandIcon, hasBrand } from "../brands.js";
 import { confirmAction, h, icon, number, relativeTime, segmented, shortDate, toast } from "../util.js";
 
 const showIds = () => !!state.settings.flags?.show_ids;
-const KIND_ICONS = { itunes: "library", lastfm: "wave", listenbrainz: "wave", spotify: "download" };
+const KIND_ICONS = { itunes: "library", lastfm: "wave", listenbrainz: "wave", spotify: "download", rockbox: "player" };
 const PRESETS = [
   ["this_year", "This year"], ["last_year", "Last year"], ["last_12", "Last 12 months"], ["all", "All time"], ["custom", "Custom"],
 ];
@@ -32,12 +33,13 @@ export async function refresh({ quiet = false } = {}) {
     return result;
   }
   for (const problem of result.problems) toast(problem.error, { error: true, timeout: 6000 });
+  if (result.listens) result.newListens = result.listens;
   if (!quiet && state.sources.some((s) => s.mode === "account")) {
     toast("Checking for new listens…");
     const synced = await sync({ quiet: true });
-    if (synced.new) result.newListens = synced.new;
+    if (synced.new) result.newListens = (result.newListens || 0) + synced.new;
   }
-  if (!quiet || result.new) {
+  if (!quiet || result.new || result.newListens) {
     const parts = [];
     if (result.new) parts.push(`${result.new} new reading${result.new === 1 ? "" : "s"}`);
     if (result.newListens) parts.push(`${number(result.newListens)} new listens`);
@@ -76,8 +78,9 @@ const chosenSources = () => {
   if (source === undefined || source === "all") return state.sources;
   return state.sources.filter((s) => s.id === source);
 };
-/** Only counter sources picked: compare readings rather than dates. */
-export const usesReadings = () => chosenSources().length > 0 && chosenSources().every((s) => s.counter);
+/** One counter source picked: compare its readings rather than dates. (Several are recapped by
+ *  dates, each from its readings closest to the period's ends.) */
+export const usesReadings = () => chosenSources().length === 1 && chosenSources()[0].counter;
 
 function setRecap(changes) {
   saveSettings({ recap: { ...recap(), ...changes } });
@@ -170,6 +173,12 @@ export function render(root) {
 }
 
 function sourceStats(s) {
+  const player = s.mode === "device" && s.player?.read_at ? ` · last connected ${relativeTime(s.player.read_at + "Z")}` : "";
+  if (s.mode === "device" && !s.counter) {
+    const since = s.first_play ? ` since ${shortDate(new Date(s.first_play * 1000).toISOString())}` : "";
+    return [`${number(s.play_count || 0)} listens${since}`, player];
+  }
+  if (s.mode === "device") return [`${s.reading_count} reading${s.reading_count === 1 ? "" : "s"}`, player];
   if (s.counter) {
     return [`${s.reading_count} reading${s.reading_count === 1 ? "" : "s"}`,
       s.last_reading ? ` · last read ${relativeTime(s.last_reading + "Z")}` : "",
@@ -182,12 +191,15 @@ function sourceStats(s) {
 }
 
 function sourcesCard() {
-  const label = (s) => s.kind === "itunes" ? (s.mode === "folder" ? "iTunes exports" : "iTunes library") : s.name;
+  const label = (s) => s.kind === "itunes" ? (s.mode === "folder" ? "iTunes exports" : "iTunes library")
+    : s.kind === "foobar2000" ? (s.mode === "folder" ? "foobar2000 exports" : "foobar2000 statistics")
+      : s.kind === "rockbox" ? (s.player?.target ? `Rockbox · ${s.player.target}` : "Rockbox player") : s.name;
+  const readable = (s) => s.counter || s.mode === "device";
   const detail = (s) => s.mode === "account" ? `@${s.path}` : s.path;
   return h("div.card",
     h("div.card-title", "Your music",
       h("div", { style: { display: "flex", gap: "8px" } },
-        state.info.desktop && state.sources.some((s) => s.kind === "itunes") &&
+        state.info.desktop && state.sources.some((s) => s.kind === "itunes" || s.kind === "foobar2000") &&
           h("button.btn", { onclick: importExports }, icon("calendar"), "Import exports"),
         h("button.btn", { onclick: () => state.openSetup({ start: "apps", cancellable: true }) }, icon("plus"), "Add source"))),
     state.sources.length
@@ -197,12 +209,13 @@ function sourcesCard() {
           h("b", label(s)),
           h("small", { title: s.path }, detail(s)),
           h("small", sourceStats(s), showIds() && ` · source #${s.id}`)),
-        s.counter && h("button.btn.btn-ghost", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
-        !s.counter && h("button.btn.btn-ghost", { onclick: () => navigate("services") }, icon("cloud"), "Manage"),
-        s.counter && h("button.btn.btn-ghost", {
+        readable(s) && h("button.btn.btn-ghost", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
+        !readable(s) && h("button.btn.btn-ghost", { onclick: () => navigate("services") }, icon("cloud"), "Manage"),
+        readable(s) && h("button.btn.btn-ghost", {
           onclick: async () => {
-            const ok = await confirmAction(`Remove ${label(s)}?`,
-              `TunesBack will stop reading ${s.path} and forget its readings. Your music and the file itself aren't touched.`, "Remove");
+            const ok = await confirmAction(`Remove ${label(s)}?`, s.mode === "device"
+              ? `TunesBack will stop reading the player and forget its listens and readings. Nothing on the player is touched.`
+              : `TunesBack will stop reading ${s.path} and forget its readings. Your music and the file itself aren't touched.`, "Remove");
             if (!ok) return;
             const r = await call("remove_library", { source_id: s.id });
             if (r.error) return toast(r.error, { error: true });
@@ -210,7 +223,7 @@ function sourcesCard() {
             if (!state.sources.length) state.openSetup({ start: "welcome" }); else renderApp();
           },
         }, "Remove"))))
-      : h("div.empty", "Nothing here yet. Add your iTunes library, Last.fm, ListenBrainz or Spotify history."));
+      : h("div.empty", "Nothing here yet. Add your iTunes library, foobar2000, a Rockbox player, Last.fm, ListenBrainz or Spotify history."));
 }
 
 function periodCard() {
@@ -290,7 +303,7 @@ function datesPeriod() {
       : h("p.hint", { style: { alignSelf: "end" } }, range.start
         ? `${shortDate(range.start)} to ${shortDate(range.end)}.`
         : "Everything TunesBack has."),
-    note: counterIncluded && h("p.hint", "iTunes counts come from the readings closest to the start and end of the period."),
+    note: counterIncluded && h("p.hint", "Play counts from libraries come from the readings closest to the start and end of the period."),
   };
 }
 
@@ -319,11 +332,15 @@ function keepOrdered(changed, readings) {
 
 function readingsCard() {
   const readings = readingsFor(state.sources);
+  const counters = new Set(readings.map((x) => x.source_id));
+  const NAMES = { itunes: "iTunes", foobar2000: "foobar2000", rockbox: "Rockbox" };
+  const where = (x) => (counters.size > 1 ? `${NAMES[x.kind] || x.kind} ` : "") +
+    (x.mode === "folder" ? "exports" : x.mode === "device" ? "player" : "library");
   return h("div.card",
-    h("div.card-title", "iTunes readings", h("span.muted", "each one is your library at a point in time")),
+    h("div.card-title", "Readings", h("span.muted", "each one is a library's play counts at a point in time")),
     h("div.snapshot-list", { role: "list" }, [...readings].reverse().map((x) => h("div.snapshot-row", { role: "listitem" },
       h("span.date", shortDate(x.date)),
       h("span.file", `${number(x.track_count)} songs · ${number(x.total_plays)} plays`,
         h("span.badge", x.origin === "imported" ? "imported" : "automatic"), showIds() && h("span.badge", `#${x.id}`)),
-      h("span.meta", { title: x.file_path }, x.mode === "folder" ? "exports" : "library")))));
+      h("span.meta", { title: x.file_path }, where(x))))));
 }

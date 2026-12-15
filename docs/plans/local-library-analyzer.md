@@ -47,10 +47,10 @@ Last.fm, ListenBrainz) skip this: their history is the log.
 |---|---|---|---|---|
 | iTunes / Apple Music | Counters | Library XML (Windows iTunes, legacy macOS iTunes, manual exports); `iTunesLibrary` framework on macOS Music | counters | **yes** |
 | MusicBee | Counters | Its optional iTunes-format XML export (same parser), else `.mbl` | counters | later (cheap) |
-| foobar2000 | Counters (playback statistics component) | Exported statistics / component database | counters | later |
+| foobar2000 | Counters (playback statistics component) | Exported statistics (XML) | counters | **yes** (2.0 beta) |
 | MediaMonkey | Counters **and** play history | `MM.DB` SQLite (`Songs`, `Played` tables) | events | later |
 | Strawberry / Clementine | Counters | SQLite `songs` table | counters | later |
-| Rockbox | Counters + optional `playback.log` | `.rockbox/database_*.tcd`, `.rockbox/playback.log` on the mounted device | both | later |
+| Rockbox | Counters + optional `playback.log` | `.rockbox/database_*.tcd`, `.rockbox/playback.log`, `.scrobbler.log` on the mounted device | both | **yes** (2.0 beta) |
 | Plex / Plexamp | Play history | Plex Media Server API (token) or local `com.plexapp.plugins.library.db` | events | later |
 | Jellyfin / Navidrome | Counters + dates | Server API / Navidrome SQLite | counters | later |
 
