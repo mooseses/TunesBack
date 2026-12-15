@@ -125,7 +125,10 @@ def main() -> None:
 
     lastfm_service = fake_lastfm(data["lastfm"])
     listenbrainz_service = fake_listenbrainz(data["listenbrainz"], user=USER)
+    from tunesback.art import artwork
     from tunesback.sources import lastfm, listenbrainz, rockbox
+
+    artwork._search_itunes = lambda artist, album: []  # no covers from Apple: everything stays offline
 
     lastfm.API = lastfm_service.url
     rockbox._mount_points = lambda: [str(data["player"].root.parent / "USB STICK"), str(data["player"].root)]

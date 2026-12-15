@@ -11,9 +11,10 @@ export const POLICIES = {
   lastfm: { name: "Last.fm", url: "https://www.last.fm/legal/privacy" },
   listenbrainz: { name: "MetaBrainz", url: "https://metabrainz.org/privacy", covers: "ListenBrainz and the Cover Art Archive" },
   spotify: { name: "Spotify", url: "https://www.spotify.com/legal/privacy-policy/" },
+  apple: { name: "Apple", url: "https://www.apple.com/legal/privacy/", covers: "iTunes Search, for album covers" },
   github: { name: "GitHub", url: "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" },
 };
-const EFFECTIVE = "October 23, 2026";
+const EFFECTIVE = "December 16, 2026";
 
 /** A link that opens in the system browser (the desktop window can't navigate away). */
 export function externalLink(url, ...children) {
@@ -177,12 +178,14 @@ export function privacyPolicy() {
       h("ul",
         h("li", h("b", "Last.fm"), ": to read your scrobbles with the user name (and API key) you give it, and to fetch album covers."),
         h("li", h("b", "ListenBrainz"), ": to read your listens, with album covers from the Cover Art Archive."),
+        h("li", h("b", "Apple's iTunes Search"), ": to find an album's cover by its artist and album name, when the song's file has none "
+          + "or can't be reached. Only those two names are sent; turn it off in Settings."),
         h("li", h("b", "GitHub"), ": to see whether there's a newer TunesBack, once a day and when you press Check for Updates. "
           + "Nothing about you is sent; turn the daily check off in Settings.")),
       h("p", "These requests go straight from your computer to those services. Like any website, they can see things such as your IP address "
         + "and what was asked for, and their own privacy policies decide what happens next. ",
       h("b", "TunesBack can't control what they collect"), ", so please read their policies before you connect:"),
-      h("ul.privacy-links", link("lastfm"), link("listenbrainz"), link("spotify"), link("github")),
+      h("ul.privacy-links", link("lastfm"), link("listenbrainz"), link("spotify"), link("apple"), link("github")),
       h("p.muted", "Spotify is different: TunesBack never connects to it, and only reads the download you choose. "
         + "Spotify's policy covers what it keeps and what it put in that download.")),
     section("Sharing is your call",

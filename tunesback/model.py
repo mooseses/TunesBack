@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
@@ -65,6 +66,20 @@ def artist_key(artist: Optional[str]) -> str:
 # A track's artwork location can list several places, one per line, best first: the music file
 # in the library, then a cover's web address from a service, say. The first that has artwork wins.
 LOCATION_SEPARATOR = "\n"
+
+
+# The last place in a location can name an album instead ("lookup:artist=…&album=…"): its cover is
+# then looked up online by name (art/artwork.py), for when the music file can't be reached.
+LOOKUP_PREFIX = "lookup:"
+_NO_NAME = {"", "unknown artist", "unknown album", "<untagged>", "various artists"}
+
+
+def lookup_place(artist: Optional[str], album: Optional[str]) -> Optional[str]:
+    """A place that finds an album's cover by its name, or None without a real artist and album."""
+    artist, album = (artist or "").strip(), (album or "").strip()
+    if artist.casefold() in _NO_NAME or album.casefold() in _NO_NAME:
+        return None
+    return LOOKUP_PREFIX + urllib.parse.urlencode({"artist": artist, "album": album})
 
 
 def artwork_locations(*places: Optional[str]) -> Optional[str]:

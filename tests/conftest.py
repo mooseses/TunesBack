@@ -5,6 +5,14 @@ from pathlib import Path
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def no_cover_lookups(monkeypatch):
+    """Tests never ask Apple for covers (tests/test_cover_lookup.py fakes it instead)."""
+    from tunesback.art import artwork
+
+    monkeypatch.setattr(artwork, "_search_itunes", lambda artist, album: [])
 SAMPLE_LIBRARY = FIXTURES / "Test Library.xml"
 
 

@@ -91,6 +91,7 @@ class Api:
         self._thumb_dir = thumbnail_dir or cache_dir() / "thumbnails"
         self._thumbs = ThumbnailCache(cache_dir=self._thumb_dir)
         artwork.REMOTE_CACHE = self._thumb_dir.parent / "covers"
+        artwork.LOOKUP_ONLINE = bool(self.settings["cover_lookup"])
         self._store_path = store_path or data_dir() / "library.sqlite"
         self._calls: deque = deque(maxlen=200)  # recent API calls, for the Dev space
         self._render_times: deque = deque(maxlen=60)
@@ -155,6 +156,9 @@ class Api:
             self._apply_flags()
         if "theme" in changes and self.window is not None:
             self.window.set_theme(values["theme"])
+        if bool(values["cover_lookup"]) != artwork.LOOKUP_ONLINE:
+            artwork.LOOKUP_ONLINE = bool(values["cover_lookup"])
+            self._thumbs.clear()  # covers missing while lookups were off can be found now, and the reverse
         return {"settings": values}
 
     def _apply_flags(self) -> None:

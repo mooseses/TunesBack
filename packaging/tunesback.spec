@@ -34,9 +34,25 @@ a = Analysis(
 if sys.platform.startswith("linux"):
     # Qt's audio, speech and spatial sound come along with the rest of Qt, but TunesBack never
     # loads them, and they need PulseAudio and VA-API libraries that not every system has.
-    unused = re.compile(r"multimedia|spatialaudio|texttospeech|/libpulse|/libva", re.I)
+    # Nor does it use Qt's GTK 3 theme (the window is a web page; file dialogs go through the
+    # desktop portal plugin) or printing. Both would bring the build machine's GTK, cairo, pango
+    # and CUPS along, which then load the newer system's GTK modules and break.
+    unused = re.compile(r"multimedia|spatialaudio|texttospeech|/libpulse|/libva|platformthemes/libqgtk3|printsupport/", re.I)
+    gtk_stack = re.compile(
+        r"^lib(gtk-3|gdk-3|gdk_pixbuf-2\.0|atk-1\.0|atk-bridge-2\.0|atspi|cairo|cairo-gobject|pango-1\.0|pangocairo-1\.0"
+        r"|pangoft2-1\.0|cups|avahi-client|avahi-common|epoxy|pixman-1|thai|datrie|fribidi|graphite2|gnutls|nettle"
+        r"|hogweed|gmp|idn2|unistring|tasn1|p11-kit|Xcursor|Xi|Xinerama)\.so(\.|$)")
+    a.binaries = [entry for entry in a.binaries if "/" in entry[0] or not gtk_stack.match(entry[0])]
     a.binaries = [entry for entry in a.binaries if not unused.search("/" + entry[0])]
     a.datas = [entry for entry in a.datas if not unused.search("/" + entry[0])]
+    # Libraries every desktop has, which must come from the system (the AppImage project's
+    # excludelist): the build machine's older copies break newer systems. An old libstdc++
+    # keeps the system's graphics drivers from loading, so Qt has no OpenGL and aborts; an
+    # old fontconfig can't read the system's font settings.
+    from_system = re.compile(
+        r"^lib(stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|glapi|gbm|drm|wayland-[a-z]+|fontconfig|freetype"
+        r"|harfbuzz|expat|z|xcb|X11|X11-xcb|asound|dbus-1|xkbcommon|xkbcommon-x11)\.so(\.|$)")
+    a.binaries = [entry for entry in a.binaries if "/" in entry[0] or not from_system.match(entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(
