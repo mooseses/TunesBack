@@ -24,6 +24,11 @@
     <binary>tunesback</binary>
   </provides>
   <releases>
+    <release version="2.0.0~beta2" date="2026-12-15" type="development">
+      <description>
+        <p>foobar2000 and Rockbox as sources, more Overview tiles in the Medium size, and more dependable syncing.</p>
+      </description>
+    </release>
     <release version="2.0.0~beta1" date="2026-10-23" type="development">
       <description>
         <p>A new TunesBack: Last.fm, ListenBrainz and Spotify history, a customisable Overview, Wrapped cards, listening age and native window styles.</p>

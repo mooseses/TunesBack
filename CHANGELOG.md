@@ -2,6 +2,26 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0b2
+
+**TunesBack 2.0 Beta 2.** Two more places your listening lives, more tiles that fit the Medium size, and syncing that holds up when things change. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+### New
+
+- **foobar2000:** add the XML from Library → Playback Statistics → Export statistics, one file or a folder of exports taken over time.
+- **Rockbox players:** plug one in and TunesBack finds it, then reads its playback log, scrobbler log and database. Nothing on the player is changed. Listens from players without a clock are counted as undated and left out of the stats.
+- **Medium tiles** for Top artist, album and song, the top lists, Genres, Listening Age, Release decades, Time of day, Day of the week and more. Only the month calendar still needs the largest size.
+
+### Fixed
+
+- An account synced while empty no longer loses its history when the first real import is stopped.
+- Each sync looks at the last two weeks again, so late scrobbles show up and edits or deletions on the service are followed (never after a stopped or failed sync, and never more than a handful of listens at once).
+- Songs match across services despite different quote styles, explicit tags, featured artists and "&"/"and" between names. Remasters, live versions and remixes stay separate.
+- A rebuilt iTunes library no longer floods one period with a song's whole history.
+- A track's cover comes from its newest listen, and the service's cover is used when the library's file is missing.
+- The Overview no longer leaves holes between tiles.
+- The Linux build runs on Fedora 45.
+
 ## 2.0.0b1
 
 **TunesBack 2.0 Beta 1.** A rebuilt TunesBack: more sources, an Overview you arrange yourself, Wrapped cards, and a window that feels at home on each system. This is a beta, so expect rough edges; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
