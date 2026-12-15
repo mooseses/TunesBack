@@ -33,8 +33,8 @@ from ..cards.themes import THEMES
 from ..library import LibraryStore
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
-from ..recap import COUNTER_MODES, build_recap, source_name
-from ..sources import http, itunes_xml, lastfm, spotify
+from ..recap import build_recap, is_counter, source_name
+from ..sources import foobar2000, http, itunes_xml, lastfm, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
 from ..sources.listenbrainz import ListenBrainz
@@ -243,7 +243,8 @@ class Api:
     def pick_file(self, kind: str = "itunes") -> dict:
         if self.window is None:
             return {"path": None, "unsupported": True}
-        types = {"spotify": ("Spotify data (*.zip;*.json)",)}.get(kind, ("Library exports (*.xml)",))
+        types = {"spotify": ("Spotify data (*.zip;*.json)",),
+                 "foobar2000": ("Playback statistics (*.xml)",)}.get(kind, ("Library exports (*.xml)",))
         return {"path": self.window.pick_file(types)}
 
     # --- set-up and library readings ---
@@ -252,7 +253,13 @@ class Api:
         return {"sources": CATALOG, "lastfm_key": bool(self._lastfm_key()), "lastfm_key_url": lastfm.KEY_URL,
                 "lastfm_key_info": self._key_info()}
 
-    def discover(self, root: Optional[str] = None) -> dict:
+    def discover(self, root: Optional[str] = None, kind: str = "itunes") -> dict:
+        if kind == "rockbox":
+            return {"candidates": [
+                {"path": p.path, "kind": "player", "date": None, "size": None,
+                 "note": " ".join(filter(None, [p.target, p.version])) or None, "logs": list(p.logs)}
+                for p in rockbox.discover()
+            ]}
         if root is not None:
             root = os.path.expanduser(root.strip())
             if not os.path.isdir(root):
@@ -263,13 +270,19 @@ class Api:
             for c in itunes_xml.discover(root)
         ]}
 
-    def add_library(self, path: str, location: str = "local") -> dict:
-        """Remember a library (file or folder of exports) and take its first reading."""
+    def add_library(self, path: str, location: str = "local", kind: str = "itunes") -> dict:
+        """Remember a library (file or folder of exports, or a player) and take its first reading."""
         path = os.path.expanduser((path or "").strip())
+        if kind == "rockbox":
+            return self._add_player(path)
+        if kind not in ("itunes", "foobar2000"):
+            raise UserError("Unknown kind of library.")
         location = "network" if location == "network" else "local"
+        fmt = foobar2000 if kind == "foobar2000" else itunes_xml
         if os.path.isdir(path):
-            if not itunes_xml.scan_folder(path):
-                raise UserError("There are no library exports in that folder.")
+            if not fmt.scan_folder(path):
+                raise UserError("There are no foobar2000 statistics exports in that folder." if kind == "foobar2000"
+                                else "There are no library exports in that folder.")
             mode = "folder"
         elif os.path.isfile(path):
             try:
@@ -277,13 +290,16 @@ class Api:
                     header = f.read(16 * 1024)
             except OSError as e:
                 raise UserError(f"Can't open that file: {e}") from e
-            if not itunes_xml.is_library_export(header):
+            if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
+                raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
+                                "Library → Playback Statistics → Export statistics.")
+            if kind == "itunes" and not itunes_xml.is_library_export(header):
                 raise UserError("That file isn't an iTunes or Apple Music library export.")
             mode = "file"
         else:
             raise UserError("Can't find that file or folder. Is the drive connected?")
 
-        source = self.store.add_source("itunes", mode, path, location)
+        source = self.store.add_source(kind, mode, path, location)
         results = self.store.refresh(source["id"])
         errors = [r.error for r in results if r.status == "error"]
         readings = [r.reading for r in results if r.reading]
@@ -295,13 +311,38 @@ class Api:
         return {"source": self._source_json(source["id"]), "readings": len(readings),
                 "tracks": latest["track_count"], "plays": latest["total_plays"]}
 
+    def _add_player(self, path: str) -> dict:
+        root = rockbox.find_root(path)
+        if root is None:
+            raise UserError("That isn't a Rockbox player: there's no .rockbox folder on it. "
+                            "Connect the player and choose its drive.")
+        source = self.store.add_source("rockbox", "device", root, "device")
+        results = self.store.refresh(source["id"])
+        listens = sum(r.plays for r in results)
+        readings = [r.reading for r in results if r.reading]
+        info = self._source_json(source["id"])
+        if not info["play_count"] and not readings:
+            self.store.remove_source(source["id"])
+            raise UserError("TunesBack found Rockbox, but nothing on it records your listening yet. Turn on "
+                            "Settings → Playback Settings → Logging (Rockbox 4), or the database's “Gather "
+                            "runtime data”, play some music, then try again.")
+        self.settings.update({"setup_done": True})
+        latest = max(readings, key=lambda r: r["date"]) if readings else None
+        return {"source": info, "listens": listens, "readings": len(readings),
+                "tracks": latest["track_count"] if latest else None, "plays": latest["total_plays"] if latest else None,
+                "undated": (info.get("player") or {}).get("undated", 0)}
+
     def import_exports(self, folder: str, source_id: Optional[int] = None) -> dict:
         """Add a folder of older exports as history for a library."""
         folder = os.path.expanduser((folder or "").strip())
         if source_id is None:
-            sources = [s for s in self.store.sources() if s["kind"] == "itunes"]
+            sources = sorted((s for s in self.store.sources() if s["kind"] in ("itunes", "foobar2000")),
+                             key=lambda s: s["kind"] != "itunes")
             if not sources:
                 return self.add_library(folder)
+            # A folder of foobar2000 exports goes to foobar2000, even when there's an iTunes library too.
+            if foobar2000.scan_folder(folder) and not itunes_xml.scan_folder(folder):
+                sources = [s for s in sources if s["kind"] == "foobar2000"] or sources
             source_id = sources[0]["id"]
         results = self.store.import_folder(int(source_id), folder)
         new = sum(1 for r in results if r.status == "new")
@@ -314,14 +355,16 @@ class Api:
 
     def refresh_readings(self) -> dict:
         """Take a new reading of every library that changed (done at start-up)."""
-        new, problems = 0, []
+        new, listens, problems = 0, 0, []
         for source in self.store.sources():
             for result in self.store.refresh(source["id"]):
                 if result.status == "new":
                     new += 1
+                elif result.status == "listens":
+                    listens += result.plays
                 elif result.status == "error":
                     problems.append({"source": source["path"], "error": result.error})
-        return {"new": new, "problems": problems}
+        return {"new": new, "listens": listens, "problems": problems}
 
     # --- play sources ---
 
@@ -468,7 +511,8 @@ class Api:
         out = {k: source.get(k) for k in ("id", "kind", "mode", "path", "location", "reading_count", "last_reading",
                                           "play_count", "first_play", "last_play")}
         out["name"] = source_name(source) if source else None
-        out["counter"] = source.get("mode") in COUNTER_MODES
+        out["counter"] = is_counter(source) if source else False
+        out["player"] = (source.get("options") or {}).get("player")
         options = source.get("options") or {}
         sync = options.get("sync") or {}
         out["complete"] = sync.get("complete", True) if source.get("mode") == "account" else True

@@ -5,10 +5,11 @@ Spotify without an account, and without touching your own settings or library.
     python -m tests.fake_app --window    # in the desktop window
     python -m tests.fake_app --home DIR --port 8790 --no-open   # how the end-to-end test runs it
 
-Set-up then finds the test iTunes library on its own, and accepts:
+Set-up then finds the test iTunes library and a Rockbox player on its own, and accepts:
   Last.fm       "demo" (also "nobody", who doesn't exist, and "private", who hides their listening)
   ListenBrainz  "demo"
   Spotify       the folder printed below
+  foobar2000    the statistics export printed below
 They hold one person's listening in 2024 and 2025: Spotify through 2024, Last.fm from March 2024,
 ListenBrainz alongside it from June 2025. Where they overlap, each listen should count once.
 DIR/fake_app.json says where everything is and how many listens each source has.
@@ -19,10 +20,11 @@ import os
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .fakes import LASTFM_KEY, TEST_LIBRARY, fake_lastfm, fake_listenbrainz, listening, write_spotify_export
+from .players import RockboxPlayer, Song, Statistic, touch, write_foobar_export, write_mp3
 
 USER = "demo"
 UTC = timezone.utc
@@ -49,7 +51,10 @@ def prepare(home: Path) -> dict:
     shutil.copy(TEST_LIBRARY, library)
     listens = listening(2400, START, END)
     spotify = write_spotify_export([l for l in listens if l.ts < SPOTIFY_UNTIL], home / "Downloads" / "Spotify Extended Streaming History")
+    player, player_listens = prepare_player(home / "Players" / "IPOD")
+    foobar, foobar_plays = prepare_foobar(home)
     return {
+        "player": player, "player_listens": player_listens, "foobar": foobar, "foobar_plays": foobar_plays,
         "listens": listens,
         "lastfm": [l for l in listens if l.ts >= LASTFM_FROM],
         "listenbrainz": [l for l in listens if l.ts >= LISTENBRAINZ_FROM],
@@ -57,6 +62,50 @@ def prepare(home: Path) -> dict:
         "library": library,
         "spotify_path": spotify,
     }
+
+
+# 2023, before the online services' listening, so the two never mix.
+PLAYER_SONGS = [
+    Song("/Music/Radiohead/OK Computer/01 - Airbag.mp3", "Airbag", "Radiohead", "OK Computer", genre="Rock", year=1997),
+    Song("/Music/Radiohead/OK Computer/04 - Exit Music (For a Film).mp3", "Exit Music (For a Film)", "Radiohead",
+         "OK Computer", genre="Rock", year=1997, length_ms=264_000),
+    Song("/Music/Björk/Homogenic/03 - Jóga.mp3", "Jóga", "Björk", "Homogenic", genre="Electronic", year=1997),
+    Song("/Music/Portishead/Dummy/04 - Glory Box.mp3", "Glory Box", "Portishead", "Dummy", genre="Trip Hop", year=1994),
+]
+
+
+def prepare_player(root: Path) -> tuple[RockboxPlayer, int]:
+    """A Rockbox player that has been through it all: some listens scrobbled and uploaded long
+    ago (only playback_old.log remembers the last batch), some in .scrobbler.log, some still in
+    the playback log."""
+    player = RockboxPlayer(root)
+    player.add_files([Song(**s.__dict__) for s in PLAYER_SONGS])
+    start = datetime(2023, 2, 1, 19, 0)
+    for day in range(60):
+        for i in range(3):
+            song = player.songs[(day + i) % len(player.songs)]
+            player.play(song, start + timedelta(days=day, minutes=6 * i))
+        if day in (20, 40):
+            player.run_scrobbler_plugin()
+        if day == 20:
+            player.upload_scrobbles()
+    player.update_database()
+    # The first three weeks were uploaded and deleted, and the plugin's second run wrote over
+    # playback_old.log: the player no longer has them.
+    return player, len(player.played) - 21 * 3
+
+
+def prepare_foobar(home: Path) -> tuple[Path, int]:
+    """A foobar2000 statistics export, for music files in ~/Music."""
+    stats = []
+    for i, song in enumerate(PLAYER_SONGS):
+        file = home / "Music" / "foobar2000" / song.path.lstrip("/")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        write_mp3(file, song)
+        stats.append(Statistic(f"{i:016x}", [str(file)], count=5 * (i + 1), last=datetime(2023, 3, 1)))
+    export = write_foobar_export(home / "Music" / "foobar2000 statistics.xml", stats)
+    touch(export, datetime(2023, 4, 1))
+    return export, sum(s.count for s in stats)
 
 
 def main() -> None:
@@ -76,9 +125,10 @@ def main() -> None:
 
     lastfm_service = fake_lastfm(data["lastfm"])
     listenbrainz_service = fake_listenbrainz(data["listenbrainz"], user=USER)
-    from tunesback.sources import lastfm, listenbrainz
+    from tunesback.sources import lastfm, listenbrainz, rockbox
 
     lastfm.API = lastfm_service.url
+    rockbox._mount_points = lambda: [str(data["player"].root.parent / "USB STICK"), str(data["player"].root)]
     listenbrainz.API = listenbrainz_service.url
     os.environ["TUNESBACK_LASTFM_API_KEY"] = LASTFM_KEY
 
@@ -86,7 +136,9 @@ def main() -> None:
         "home": str(home), "library": str(data["library"]), "spotify": str(data["spotify_path"]), "user": USER,
         "lastfm_url": lastfm_service.url, "listenbrainz_url": listenbrainz_service.url,
         "plays": {"lastfm": len(data["lastfm"]), "listenbrainz": len(data["listenbrainz"]),
-                  "spotify": len(data["spotify"]), "unique": len(data["listens"])},
+                  "spotify": len(data["spotify"]), "unique": len(data["listens"]),
+                  "rockbox": data["player_listens"], "foobar2000": data["foobar_plays"]},
+        "player": str(data["player"].root), "foobar2000": str(data["foobar"]),
     }
     (home / "fake_app.json").write_text(json.dumps(info, indent=1))
     print(f"""Fake services for TunesBack (home: {home})
@@ -94,6 +146,8 @@ def main() -> None:
   Last.fm       "{USER}": {info['plays']['lastfm']} scrobbles (also "nobody" and "private")
   ListenBrainz  "{USER}": {info['plays']['listenbrainz']} listens
   Spotify       {data['spotify_path']}: {info['plays']['spotify']} listens
+  Rockbox       set-up finds {info['player']}: {info['plays']['rockbox']} listens (2023)
+  foobar2000    {info['foobar2000']}: {info['plays']['foobar2000']} plays
   Together      {info['plays']['unique']} listens, each counted once""", flush=True)
 
     from tunesback.__main__ import main as tunesback

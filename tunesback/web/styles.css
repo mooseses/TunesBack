@@ -601,6 +601,7 @@ h1, h2, h3, p { margin: 0; }
 .source-icon.kind-lastfm { background: rgba(213, 16, 7, 0.12); color: #d51007; }
 .source-icon.kind-listenbrainz { background: rgba(235, 116, 59, 0.14); color: #eb743b; }
 .source-icon.kind-spotify { background: rgba(29, 185, 84, 0.14); color: #1aa34a; }
+.source-icon.kind-rockbox { background: rgba(59, 111, 214, 0.13); color: #3b6fd6; }
 .source-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .source-text small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -984,6 +985,91 @@ body[data-platform="windows"] .nav-item.active::before {
 .widgets > .invite p { font-size: 13px; }
 .widgets > .invite[data-size="L"] p { display: none; }
 .widgets > .invite .invite-icon { display: none; }
+.widgets .short, .widgets .m-note { display: none; }
+.widgets > .w .age-line { font-weight: 700; font-size: 17px; }
+.widgets > .w .age-question { margin: 0 0 4px; font-weight: 600; }
+/* ----- Medium tiles (152 px square): each widget keeps the one thing it's about ----- */
+.widgets > .w[data-size="M"] .long { display: none; }
+.widgets > .w[data-size="M"] .short { display: inline; }
+.widgets > .w[data-size="M"] .m-note { display: block; flex: none; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widgets > .w[data-size="M"] > .card-title { margin-bottom: 6px; font-size: 13px; }
+.widgets > .w[data-size="M"] > .card-title > .muted,
+.widgets > .w[data-size="M"] > .card-title > .btn-small { display: none; }
+/* Top artist, album and song: the artwork fills the tile, the name on a shade at the bottom */
+.widgets > .highlight[data-size="M"] { position: relative; isolation: isolate; flex-direction: column; align-items: stretch; justify-content: flex-end; padding: 12px; color: #fff; border-color: transparent; }
+.widgets > .highlight[data-size="M"] .art { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; border-radius: inherit; }
+.widgets > .highlight[data-size="M"] .art.round { border-radius: inherit; }
+/* No artwork yet: a tinted tile with the icon tucked in the top corner, clear of the text */
+.widgets > .highlight[data-size="M"] .art:not(.loaded) {
+  place-items: start end; padding: 14px; color: rgba(255, 255, 255, 0.55); background-color: var(--accent);
+  background-image: linear-gradient(150deg, color-mix(in srgb, var(--accent) 70%, #fff 10%), color-mix(in srgb, var(--accent) 45%, #000));
+}
+.widgets > .highlight[data-size="M"] .art:not(.loaded) .icon { width: 30px; height: 30px; }
+.widgets > .highlight[data-size="M"]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.35) 52%, rgba(0, 0, 0, 0) 78%);
+}
+.widgets > .highlight[data-size="M"] .label { color: rgba(255, 255, 255, 0.78); font-size: 10px; }
+.widgets > .highlight[data-size="M"] .title {
+  font-size: 15px; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
+}
+.widgets > .highlight[data-size="M"] .subtitle { display: none; }
+.widgets > .highlight[data-size="M"] .stat { margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
+/* Lists: names only, as many as fit */
+.widgets > .w[data-size="M"] .mini-rows { gap: 7px; }
+.widgets > .w[data-size="M"] .mini-row, .widgets > .w[data-size="M"] .mini-row.no-art { grid-template-columns: 12px minmax(0, 1fr); gap: 6px; font-size: 12.5px; }
+.widgets > .w[data-size="M"] .mini-row .mini-art, .widgets > .w[data-size="M"] .mini-row .num { display: none; }
+.widgets > .w[data-size="M"] .mini-row .rank { font-size: 11px; align-self: start; padding-top: 1px; }
+.widgets > .w[data-size="M"] .mini-text small { font-size: 11px; }
+.widgets > .w[data-size="M"] .hbar { grid-template-columns: 12px minmax(0, 1fr); grid-template-areas: "rank name" ". track"; gap: 3px 6px; padding: 2px 0; font-size: 12.5px; }
+.widgets > .w[data-size="M"] .hbar .rank { grid-area: rank; font-size: 11px; }
+.widgets > .w[data-size="M"] .hbar .name { grid-area: name; }
+.widgets > .w[data-size="M"] .hbar .track { grid-area: track; height: 4px; }
+.widgets > .w[data-size="M"] .hbar .num { display: none; }
+/* Top albums: four covers edge to edge, the title on a chip */
+.widgets > .covers-card[data-size="M"] { padding: 0; position: relative; }
+.widgets > .covers-card[data-size="M"] > .card-title {
+  position: absolute; left: 8px; bottom: 8px; z-index: 1; margin: 0; padding: 3px 9px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.widgets > .w[data-size="M"] .cover-wall {
+  position: absolute; inset: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2px;
+  border-radius: inherit; overflow: hidden;
+}
+.widgets > .w[data-size="M"] .cover { min-height: 0; }
+.widgets > .w[data-size="M"] .cover:nth-child(n+5) { display: none; }
+.widgets > .w[data-size="M"] .cover .art { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+/* Fewer than four: the first covers grow to fill the square */
+.widgets > .w[data-size="M"] .cover:only-child { grid-area: 1 / 1 / 3 / 3; }
+.widgets > .w[data-size="M"] .cover:first-child:nth-last-child(2),
+.widgets > .w[data-size="M"] .cover:first-child:nth-last-child(2) + .cover,
+.widgets > .w[data-size="M"] .cover:first-child:nth-last-child(3) { grid-row: span 2; }
+.widgets > .w[data-size="M"] .cover-rank { display: none; }
+/* Genres: the bar and the biggest few */
+.widgets > .w[data-size="M"] .stack { height: 10px; }
+.widgets > .w[data-size="M"] .legend { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 10px; font-size: 12px; }
+/* Charts: no numbers on the bars, short ticks */
+.widgets > .w[data-size="M"] > .columns { gap: 3px; padding-top: 4px; }
+.widgets > .w[data-size="M"] > .columns.compact { gap: 1px; }
+.widgets > .w[data-size="M"] .column { gap: 3px; }
+.widgets > .w[data-size="M"] .column .value, .widgets > .w[data-size="M"] .column .caption { display: none; }
+.widgets > .w[data-size="M"] .column .tick { font-size: 10px; min-height: 1.1em; }
+.widgets > .w[data-size="M"][data-id="decades"] .column .tick { display: none; }
+/* Listening age: the number, and the era under it */
+.widgets > .w[data-size="M"] .age { flex-direction: column; align-items: flex-start; gap: 4px; flex: 1; justify-content: flex-end; }
+.widgets > .w[data-size="M"] .age .big { font-size: 44px; }
+.widgets > .w[data-size="M"] .age p.muted, .widgets > .age-ask[data-size="M"] > p.muted,
+.widgets > .w[data-size="M"] .age-lock, .widgets > .w[data-size="M"] .age-see-how { display: none; }
+.widgets > .w[data-size="M"] .age-line { font-size: 13px; line-height: 1.25; }
+.widgets > .age-locked[data-size="M"] .age-line { display: none; }
+.widgets > .age-locked[data-size="M"] .age .big { font-size: 40px; }
+.widgets > .age-ask[data-size="M"] .age-question { font-size: 13px; line-height: 1.3; }
+.widgets > .age-ask[data-size="M"] .age-ask-actions { flex-direction: column; gap: 4px; margin-top: auto; }
+.widgets > .age-ask[data-size="M"] .age-ask-actions .btn { width: 100%; justify-content: center; }
+/* The invitation: what it's for and a button */
+.widgets > .invite[data-size="M"] .card-title { white-space: normal; font-size: 14px; line-height: 1.25; }
+.widgets > .invite[data-size="M"] p { display: none; }
 /* Editing: the toolbar sits on the tile's top edge, mostly above it */
 .widgets.editing > .w { overflow: visible; }
 .widgets.editing > .w > .widget-edit { top: -22px; right: 10px; }

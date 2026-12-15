@@ -10,12 +10,21 @@ from .stats.plays import Enricher, activity_from_plays, main_artist_key, merge, 
 from .stats.report import Report, report_from_activity
 
 COUNTER_MODES = ("file", "folder")
-NAMES = {"itunes": "iTunes", "lastfm": "Last.fm", "listenbrainz": "ListenBrainz", "spotify": "Spotify"}
+NAMES = {"itunes": "iTunes", "lastfm": "Last.fm", "listenbrainz": "ListenBrainz", "spotify": "Spotify",
+         "foobar2000": "foobar2000", "rockbox": "Rockbox"}
 
 
 def source_name(source: dict) -> str:
     name = NAMES.get(source["kind"], source["kind"])
     return f"{name} ({source['path']})" if source["mode"] == "account" else name
+
+
+def is_counter(source: dict) -> bool:
+    """Whether a source is recapped from readings (play counts at points in time) rather than
+    from listens. A player counts as one until its logs give it listens."""
+    if source["mode"] == "device":
+        return not source.get("play_count")
+    return source["mode"] in COUNTER_MODES
 
 
 def _readings_for(store: LibraryStore, source_id: int) -> list[dict]:
@@ -44,8 +53,8 @@ def _pick_readings(readings: list[dict], start: Optional[datetime], end: Optiona
 def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[datetime], end: Optional[datetime],
                 combine: str = "same", stage=lambda text: None) -> Report:
     """A report for [start, end) from the given sources. `start` None means all time."""
-    counter = [s for s in sources if s["mode"] in COUNTER_MODES]
-    plays = [s for s in sources if s["mode"] not in COUNTER_MODES]
+    counter = [s for s in sources if is_counter(s)]
+    plays = [s for s in sources if not is_counter(s)]
     activities, described = [], []
     listens_by_source = []
     estimated = False

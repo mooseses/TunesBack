@@ -44,50 +44,50 @@ export const WIDGETS = {
     render: (r) => kpi("Skips", number(r.total_skips), null, r.skipped.length ? `across ${plural(r.skipped.length, "song")}` : "nothing skipped"),
   },
   "top-artist": {
-    title: "Top artist", description: "Your #1 artist.", sizes: ["L", "XL"], size: "L",
+    title: "Top artist", description: "Your #1 artist.", sizes: ["M", "L", "XL"], size: "L",
     render: (r, { by }) => highlight("Top artist", rankedCached(r, "artists", by)[0], { round: true, fallback: "artist" }),
   },
   "top-album": {
-    title: "Top album", description: "Your #1 album.", sizes: ["L", "XL"], size: "L",
+    title: "Top album", description: "Your #1 album.", sizes: ["M", "L", "XL"], size: "L",
     render: (r, { by }) => highlight("Top album", rankedCached(r, "albums", by)[0], { fallback: "album" }),
   },
   "top-song": {
-    title: "Top song", description: "Your #1 song.", sizes: ["L", "XL"], size: "L",
+    title: "Top song", description: "Your #1 song.", sizes: ["M", "L", "XL"], size: "L",
     render: (r, { by }) => highlight("Top song", rankedCached(r, "songs", by)[0], { fallback: "song" }),
   },
   "top-artists": {
-    title: "Top artists", description: "Your ten most played artists, as bars.", sizes: ["L", "XL"], size: "L",
+    title: "Top artists", description: "Your ten most played artists, as bars.", sizes: ["M", "L", "XL"], size: "L",
     render: (r, { by, unit }) => topList("Top artists", "artists", r, by, unit, 10),
   },
   "top-songs": {
-    title: "Top songs", description: "Your five most played songs.", sizes: ["L", "XL"], size: "L",
+    title: "Top songs", description: "Your five most played songs.", sizes: ["M", "L", "XL"], size: "L",
     render: (r, { by, unit }) => rows("Top songs", "songs", rankedCached(r, "songs", by).slice(0, 5), by, unit),
   },
   "top-albums": {
-    title: "Top albums", description: "Your most played albums, as a wall of covers.", sizes: ["L", "XL"], size: "L",
+    title: "Top albums", description: "Your most played albums, as a wall of covers.", sizes: ["M", "L", "XL"], size: "L",
     render: (r, { by }) => covers(r, by),
   },
   genres: {
-    title: "Genres", description: "Your listening split by genre.", sizes: ["L", "XL"], size: "L",
+    title: "Genres", description: "Your listening split by genre.", sizes: ["M", "L", "XL"], size: "L",
     available: (r) => r.genres.length > 0, needs: "Needs genres on the songs you played.",
     render: (r, { by }) => genres(r, by),
   },
   age: {
-    title: "Listening age", description: "The era of music you keep coming back to. Shown once you've worked it out.", sizes: ["L", "XL"], size: "L",
+    title: "Listening age", description: "The era of music you keep coming back to. Shown once you've worked it out.", sizes: ["M", "L", "XL"], size: "L",
     render: (r) => listeningAge(r),
   },
   decades: {
-    title: "Release decades", description: "When the music you played came out.", sizes: ["L", "XL"], size: "L",
+    title: "Release decades", description: "When the music you played came out.", sizes: ["M", "L", "XL"], size: "L",
     available: (r) => r.years.length > 0, needs: "Needs release years on the songs you played.",
     render: (r, { by, unit }) => decades(r, by, unit),
   },
   "most-skipped": {
-    title: "Most skipped", description: "The songs you skipped most.", sizes: ["L", "XL"], size: "L",
+    title: "Most skipped", description: "The songs you skipped most.", sizes: ["M", "L", "XL"], size: "L",
     available: (r) => r.skipped.length > 0, needs: "Shows up once you've skipped something.",
     render: (r, { by, unit }) => rows("Most skipped", "skipped", rankedCached(r, "skipped", by).slice(0, 5), by, unit),
   },
   "listen-invite": {
-    title: "See when you listen", description: "Add a source that logs every listen.", sizes: ["L", "XL"], size: "L",
+    title: "See when you listen", description: "Add a source that logs every listen.", sizes: ["M", "L", "XL"], size: "L",
     available: (r) => !r.timeline && state.sources.every((s) => s.counter), needs: "Shown until you add Last.fm, ListenBrainz or Spotify.",
     render: () => invite(),
   },
@@ -123,12 +123,12 @@ export const WIDGETS = {
     render: (r) => kpi("Peak time", hourName(r.timeline.peak_hour), null, `busiest on ${WEEKDAYS[r.timeline.peak_weekday]}s`),
   },
   discoveries: {
-    title: "Discoveries", description: "The new artists you played most.", sizes: ["L", "XL"], size: "L",
+    title: "Discoveries", description: "The new artists you played most.", sizes: ["M", "L", "XL"], size: "L",
     available: (r) => !!r.timeline?.discoveries?.top?.length, needs: "Needs a long enough listening history.",
     render: (r) => discoveries(r),
   },
   "time-of-day": {
-    title: "Time of day", description: "Your listening by hour.", sizes: ["L", "XL"], size: "L",
+    title: "Time of day", description: "Your listening by hour.", sizes: ["M", "L", "XL"], size: "L",
     available: timeline, needs: "Needs a source with listening dates.",
     render: (r, { by, unit }) => {
       const tl = r.timeline;
@@ -136,18 +136,19 @@ export const WIDGETS = {
         h("div.card-title", "Time of day", h("span.muted", `peaks at ${hourName(tl.peak_hour)}`)),
         columns(tl.hours[by === "time" ? "ms" : "plays"].map((v, hour) => ({
           value: v, tick: hour % 6 === 0 ? hourName(hour) : "", title: `${hourName(hour)}: ${amount(v, by, unit)}`, peak: hour === tl.peak_hour,
-        })), { compact: true }));
+        })), { compact: true }),
+        h("div.m-note", `Peaks at ${hourName(tl.peak_hour)}`));
     },
   },
   weekdays: {
-    title: "Day of the week", description: "Your listening by weekday.", sizes: ["L", "XL"], size: "L",
+    title: "Day of the week", description: "Your listening by weekday.", sizes: ["M", "L", "XL"], size: "L",
     available: timeline, needs: "Needs a source with listening dates.",
     render: (r, { by, unit }) => {
       const tl = r.timeline;
       return h("div.card",
         h("div.card-title", "Day of the week"),
         columns(tl.weekdays[by === "time" ? "ms" : "plays"].map((v, day) => ({
-          value: v, tick: WEEKDAYS[day], title: `${WEEKDAYS[day]}: ${amount(v, by, unit)}`, peak: day === tl.peak_weekday,
+          value: v, tick: both(WEEKDAYS[day], WEEKDAYS[day][0]), title: `${WEEKDAYS[day]}: ${amount(v, by, unit)}`, peak: day === tl.peak_weekday,
         })), { values: (v) => amount(v, by, unit) }));
     },
   },
@@ -243,7 +244,7 @@ function rows(title, category, entries, by, unit) {
 
 function covers(report, by) {
   const top = rankedCached(report, "albums", by).slice(0, 8);
-  return h("div.card",
+  return h("div.card.covers-card",
     h("div.card-title", "Top albums", seeAll("albums")),
     top.length ? h("div.cover-wall", top.map((e, i) => h("div.cover", { title: `${i + 1}. ${e.title}${e.subtitle ? ` · ${e.subtitle}` : ""}` },
       artBox(e.art, { fallback: "album" }), h("span.cover-rank", i + 1))))
@@ -264,7 +265,12 @@ function invite() {
     h("div",
       h("div.card-title", { style: { marginBottom: "4px" } }, "See when you listen"),
       h("p.muted", "Connect Last.fm or ListenBrainz, or import your Spotify history, to see your listening by hour and day, your streaks and the artists you discovered.")),
-    h("button.btn", { onclick: () => state.openSetup({ start: "apps", cancellable: true }) }, icon("plus"), "Add a source"));
+    h("button.btn", { onclick: () => state.openSetup({ start: "apps", cancellable: true }) }, icon("plus"), both("Add a source", "Add")));
+}
+
+/** Text in two lengths: the long one, and the short one Medium tiles show (styles.css swaps them). */
+function both(long, short) {
+  return [h("span.long", long), h("span.short", short)];
 }
 
 /** A column chart: items are {value, tick, title, peak, caption}. */
@@ -318,7 +324,8 @@ function decades(report, by, unit) {
           h("span.value", v ? amount(v, by, unit) : ""),
           h(`div.bar${d === peak ? "" : ".dim"}`, { style: { height: `${(v / max) * 100}%` }, title: `${d}s` }),
           h("span.tick", `'${String(d).slice(-2)}s`));
-      })));
+      })),
+    peak !== undefined && h("div.m-note", `Mostly the ${peak}s`));
 }
 
 // ---------- listening age (opt-in) ----------
@@ -335,19 +342,19 @@ function listeningAge(report) {
       h("div.age",
         h("div.big", { "aria-hidden": "true" }, "??"),
         h("div",
-          h("div", { style: { fontWeight: 700, fontSize: "17px" } }, "What era is your music from?"),
+          h("div.age-line", "What era is your music from?"),
           h("p.muted", { style: { fontSize: "14px", margin: "4px 0 12px" } },
             "Find the era of music you keep coming back to, on its own page."),
-          h("button.btn.btn-small", { onclick: () => navigate("age") }, "Work it out", icon("arrow")))));
+          h("button.btn.btn-small", { onclick: () => navigate("age") }, both("Work it out", "Work out"), icon("arrow")))));
   }
   if (onOverview == null) {
     const card = h("div.card.age-ask",
       h("div.card-title", "Listening age"),
-      h("p", { style: { margin: "0 0 4px", fontWeight: 600 } }, "Show your listening age on the Overview?"),
+      h("p.age-question", both("Show your listening age on the Overview?", "Show it on the Overview?")),
       h("p.muted", { style: { fontSize: "14px", margin: "0 0 14px" } }, "You can change your mind on the Listening age page."),
       h("div.age-ask-actions",
         h("button.btn.btn-primary.btn-small", { onclick: () => chooseAge(card, true) }, "Show it here"),
-        h("button.btn.btn-ghost.btn-small", { onclick: () => chooseAge(card, false) }, "Not on the Overview")));
+        h("button.btn.btn-ghost.btn-small", { onclick: () => chooseAge(card, false) }, both("Not on the Overview", "Not here"))));
     return card;
   }
   const pop = ageJustShown;
@@ -357,11 +364,11 @@ function listeningAge(report) {
       h("div.age-card-actions",
         h("button.btn.btn-ghost.btn-small", { title: "Hide from the Overview", "aria-label": "Hide from the Overview",
           onclick: (e) => chooseAge(e.currentTarget.closest(".card"), false) }, icon("hidden")),
-        age && h("button.btn.btn-ghost.btn-small", { onclick: () => navigate("age") }, "See how", icon("arrow")))),
+        age && h("button.btn.btn-ghost.btn-small.age-see-how", { onclick: () => navigate("age") }, "See how", icon("arrow")))),
     age ? h("div.age",
       h("div.big", age.age),
       h("div",
-        h("div", { style: { fontWeight: 700, fontSize: "17px" } }, `Into the music of the ${age.era_label}`),
+        h("div.age-line", both(`Into the music of the ${age.era_label}`, `The ${age.era_label}`)),
         h("p.muted", { style: { fontSize: "14px", marginTop: "4px" } },
           `You played the most music released between ${age.era_start} and ${age.era_end}. `
           + "Your listening age is how old you'd be if you were 18 in the middle of that era.")))
