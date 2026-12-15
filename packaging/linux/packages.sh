@@ -17,6 +17,14 @@ mkdir -p "$OUT"
 
 desktop-file-validate "$LINUX/$ID.desktop"
 
+# Libraries that must come from the system (packaging/tunesback.spec leaves them out): a copy from
+# the build machine crashes newer systems (an old libstdc++ keeps their graphics drivers from loading).
+BUNDLED=$(ls dist/TunesBack/_internal | grep -E '^lib(stdc\+\+|gcc_s|GL|EGL|gbm|drm|wayland-[a-z]+|fontconfig|gtk-3|cups)\.so' || true)
+if [ -n "$BUNDLED" ]; then
+  echo "::error::These system libraries got into the bundle: $BUNDLED"
+  exit 1
+fi
+
 # ---------- tarball ----------
 tar -C dist -czf "$OUT/$BASE.tar.gz" TunesBack
 
