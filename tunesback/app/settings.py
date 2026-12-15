@@ -20,6 +20,7 @@ DEFAULTS = {
     "unit": "hours",  # hours | minutes | days
     "rank_by": "plays",  # plays | time
     "show_art": True,
+    "cover_lookup": True,  # look up covers online by album name when the music file has none or is out of reach
     "debug_logging": False,
     "last_folder": None,  # pre-2.0 snapshot folder, imported into the library on first start
     "setup_done": False,
@@ -166,7 +167,7 @@ class Settings:
                     continue
                 value = int(min(max(value, SIDEBAR_WIDTH[0]), SIDEBAR_WIDTH[1]))
             if key in ("sidebar_hidden", "sync_on_launch", "dev_mode", "age_calculated", "age_cards",
-                       "native_sidebar", "mica", "title_bar_menu", "update_check"):
+                       "native_sidebar", "mica", "title_bar_menu", "update_check", "cover_lookup"):
                 value = bool(value)
             if key == "window_size" and value is not None:
                 if (not isinstance(value, (list, tuple)) or len(value) != 2

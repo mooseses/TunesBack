@@ -286,6 +286,7 @@ export function openSettings() {
         h("input", { type: "checkbox", role: "switch", checked: s.title_bar_menu !== false,
           onchange: (e) => { saveSettings({ title_bar_menu: e.target.checked }); setTitleBarMenu(e.target.checked); } })),
       toggle("show_art", "Album artwork in lists", "Read from your music files. Can be slow on network drives."),
+      toggle("cover_lookup", "Look up missing covers online", "When a song's file has no cover or can't be reached, asks Apple's iTunes Search for the album's cover by its name."),
       toggle("sync_on_launch", "Check for new listens on start-up", "Fetches from Last.fm and ListenBrainz each time TunesBack opens."),
       toggle("update_check", "Check for updates automatically", "Asks GitHub once a day whether there's a newer TunesBack. Like any website, GitHub sees your IP address."),
       h("label.switch.setting",

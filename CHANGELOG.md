@@ -2,6 +2,18 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0b3
+
+**TunesBack 2.0 Beta 3.** (In progress.)
+
+### New
+
+- **Covers for songs whose files are out of reach.** When a song's file has no cover or can't be found (a library on a NAS that isn't mounted, say), TunesBack looks the album up by artist and album name on Apple's iTunes Search. Only those two names are sent; turn it off in Settings (*Look up missing covers online*). The privacy policy lists Apple alongside the other services.
+
+### Fixed
+
+- **The AppImage starts on newer Linux systems** (Bazzite and Fedora 45 among them). It used to carry an older C++ runtime that kept the system's graphics drivers from loading, so it closed before showing a window. The Linux downloads now use the system's own C++, graphics, font and GTK libraries.
+
 ## 2.0.0b2
 
 **TunesBack 2.0 Beta 2.** Two more places your listening lives, more tiles that fit the Medium size, and syncing that holds up when things change. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Iterable, Literal, Optional
 
-from ..model import Snapshot
+from ..model import Snapshot, artwork_locations, lookup_place
 from .listening_age import ListeningAge, calculate_listening_age
 from .period import TrackActivity, period_activity
 
@@ -39,8 +39,11 @@ class Entry:
         self.plays += item.plays
         self.ms += item.ms
         self.skips += item.skips
-        if item.track.location and item.plays > self._art_plays:
-            self.art, self._art_plays = item.track.location, item.plays
+        if item.plays > self._art_plays:
+            t = item.track
+            art = artwork_locations(t.location, lookup_place(t.album_artist or t.artist, t.album))
+            if art:
+                self.art, self._art_plays = art, item.plays
 
     def to_dict(self) -> dict:
         return {"title": self.title, "subtitle": self.subtitle, "plays": self.plays,

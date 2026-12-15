@@ -105,7 +105,7 @@ def test_entry_art_comes_from_most_played_track(library):
         track(2, "B", album="LP", plays=9, Location="file:///b.mp3"),
     ], END))
     [album] = build_report(end).albums
-    assert album.art == "file:///b.mp3"
+    assert album.art.split("\n")[0] == "file:///b.mp3"  # then the album by name, for a cover from online
 
 
 def test_report_on_sample_library():

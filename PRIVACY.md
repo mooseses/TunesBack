@@ -1,6 +1,6 @@
 # TunesBack Privacy Policy
 
-*Effective October 23, 2026*
+*Effective December 16, 2026*
 
 ## Your music is nobody's business but yours.
 
@@ -20,6 +20,7 @@ TunesBack goes online only when you use a feature that needs to:
 
 - **Last.fm**: to read your scrobbles with the user name (and API key) you give it, and to fetch album covers.
 - **ListenBrainz**: to read your listens, with album covers from the Cover Art Archive.
+- **Apple's iTunes Search**: to find an album's cover by its artist and album name, when the song's file has none or can't be reached. Only those two names are sent; turn it off in Settings.
 - **GitHub**: to see whether there's a newer TunesBack, once a day and when you press Check for Updates. Nothing about you is sent; turn the daily check off in Settings.
 
 These requests go straight from your computer to those services. Like any website, they can see things such as your IP address and what was asked for, and their own privacy policies decide what happens next. **TunesBack can't control what they collect**, so please read their policies before you connect:
@@ -27,6 +28,7 @@ These requests go straight from your computer to those services. Like any websit
 - [Last.fm Privacy Policy](https://www.last.fm/legal/privacy)
 - [MetaBrainz Privacy Policy](https://metabrainz.org/privacy) (ListenBrainz and the Cover Art Archive)
 - [Spotify Privacy Policy](https://www.spotify.com/legal/privacy-policy/)
+- [Apple Privacy Policy](https://www.apple.com/legal/privacy/) (iTunes Search, for album covers)
 - [GitHub General Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) (update checks)
 
 Spotify is different: TunesBack never connects to it, and only reads the download you choose. Spotify's policy covers what it keeps and what it put in that download.
