@@ -232,7 +232,7 @@ function topList(title, category, report, by, unit, limit) {
 
 /** A short ranked list with artwork. */
 function rows(title, category, entries, by, unit) {
-  return h("div.card",
+  return h("div.card.song-list",
     h("div.card-title", title, seeAll(category)),
     entries.length ? h("div.mini-rows", entries.map((e, i) => h("div.mini-row",
       h("span.rank", i + 1),
@@ -243,9 +243,9 @@ function rows(title, category, entries, by, unit) {
 }
 
 function covers(report, by) {
-  const top = rankedCached(report, "albums", by).slice(0, 8);
-  return h("div.card.covers-card",
-    h("div.card-title", "Top albums", seeAll("albums")),
+  const top = rankedCached(report, "albums", by).slice(0, 9);
+  return h(`div.card${top.length ? ".covers-card" : ""}`,
+    h("div.card-title", h("span", "Top albums"), seeAll("albums")),
     top.length ? h("div.cover-wall", top.map((e, i) => h("div.cover", { title: `${i + 1}. ${e.title}${e.subtitle ? ` · ${e.subtitle}` : ""}` },
       artBox(e.art, { fallback: "album" }), h("span.cover-rank", i + 1))))
       : h("p.muted", "No plays in this period."));

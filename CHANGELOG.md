@@ -11,6 +11,10 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 - **TunesBack notices when the drive your songs are on isn't connected**, instead of quietly leaving out their album covers, and helps you connect it: in set-up, and in a reminder when it opens. Your system asks for a network drive's password; TunesBack never sees it.
 - **The Flatpak can read music on USB drives and network shares**, for their covers.
 
+### Changed
+
+- **Top songs and Most skipped** show three songs in Medium and Wide, and larger ones in Large. **Top albums** fills its Large tile with covers.
+
 ### Fixed
 
 - **The AppImage starts on newer Linux systems** (Bazzite and Fedora 45 among them). It used to carry an older C++ runtime that kept the system's graphics drivers from loading, so it closed before showing a window. The Linux downloads now use the system's own C++, graphics, font and GTK libraries.

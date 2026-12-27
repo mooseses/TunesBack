@@ -246,6 +246,39 @@ def test_widget_previews_show_one_text(page):
     assert not page.problems, page.problems
 
 
+@pytest.mark.parametrize("size, songs, albums", [("M", 3, 4), ("L", 3, 4), ("XL", 5, 9)])
+def test_lists_fill_their_tiles(page, size, songs, albums):
+    page.locator('.nav-item[data-view="overview"]').click()
+    before = page.evaluate("""async (size) => {
+      const { state, render } = await import("/js/app.js");
+      const before = state.settings.overview_tiles;
+      state.settings.overview_tiles = [{ id: "top-songs", size }, { id: "top-albums", size }];
+      render();
+      return before;
+    }""", size)
+    tile = page.locator('#content .w[data-id="top-songs"]')
+    sync_api.expect(tile.locator(".mini-row:visible")).to_have_count(songs)
+    bottom = tile.evaluate("(tile) => tile.getBoundingClientRect().bottom")
+    last = tile.locator(".mini-row:visible").last.evaluate("(row) => row.getBoundingClientRect().bottom")
+    assert 10 <= bottom - last <= 24, "the last song sits just above the tile's edge"
+
+    wall = page.locator('#content .w[data-id="top-albums"]')
+    covers = wall.locator(".cover:visible")
+    sync_api.expect(covers).to_have_count(albums)
+    boxes = [covers.nth(i).bounding_box() for i in range(albums)]
+    assert all(abs(box["width"] - box["height"]) < 1.5 for box in boxes), "covers are square"
+    if size == "XL":  # edge to edge
+        outside = wall.bounding_box()
+        assert max(box["y"] + box["height"] for box in boxes) > outside["y"] + outside["height"] - 2
+        assert max(box["x"] + box["width"] for box in boxes) > outside["x"] + outside["width"] - 2
+    page.evaluate("""async (before) => {
+      const { state, render } = await import("/js/app.js");
+      state.settings.overview_tiles = before;
+      render();
+    }""", before)
+    assert not page.problems, page.problems
+
+
 def test_widget_previews_show_covers(page, browser):
     fresh = open_page(browser, page.url)  # hasn't loaded any covers, and the standard layout has no Top albums
     fresh.get_by_role("button", name="Customize").click()
