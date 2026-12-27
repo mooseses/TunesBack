@@ -5,12 +5,15 @@
 // steps: iTunes looks for the library on this computer or a network drive,
 // Last.fm and ListenBrainz ask for a user name, Spotify for its download,
 // foobar2000 for its exported statistics, Rockbox for the player's drive.
+// If the songs of a library you added are on a drive that isn't connected, a
+// last step helps you connect it.
 
 import { openPrivacy, serviceNote } from "../about.js";
-import { brandIcon, hasBrand } from "../brands.js";
+import { brandIcon } from "../brands.js";
 import { call } from "../api.js";
 import { state } from "../app.js";
 import { h, icon, number, relativeTime, shortDate } from "../util.js";
+import { connectDrive, missingDrives } from "./drives.js";
 
 const STEPS_FOR = {
   itunes: ["location", "find", "history"],
@@ -20,8 +23,6 @@ const STEPS_FOR = {
   foobar2000: ["foobar2000"],
   rockbox: ["rockbox"],
 };
-const TINTS = { itunes: "#e0284f", lastfm: "#d51007", listenbrainz: "#eb743b", spotify: "#1db954", rockbox: "#3b6fd6" };
-const OTHER_TINTS = ["#7b61ff", "#0ea5a4", "#f59e0b", "#3b82f6", "#ec4899", "#22c55e", "#8b5cf6", "#f97316"];
 const LINKS = {
   spotifyPrivacy: "https://www.spotify.com/account/privacy/",
 };
@@ -31,21 +32,15 @@ let flow = null;
 let onFinish = null;
 
 /**
- * Show set-up. `start` skips the welcome (e.g. when adding another source);
- * `only` runs just one app's steps (e.g. "lastfm", from the Services page).
+ * Show set-up. `start: "apps"` skips the welcome, to connect more apps later.
  */
-export function openOnboarding({ start = "welcome", finish, cancellable = false, only = null } = {}) {
+export function openOnboarding({ start = "welcome", finish, cancellable = false } = {}) {
   onFinish = finish;
   flow = {
-    step: start, apps: new Set(["itunes"]), queue: [], location: "local", root: "", catalog: [], lastfmKey: true,
+    start, step: start, apps: new Set(state.sources.length ? [] : ["itunes"]), queue: [], location: "local", root: "", catalog: [], lastfmKey: true,
     lastfmKeyUrl: "", search: "idle", candidates: [], selected: null, reading: null, error: null, imported: null,
-    accounts: {}, added: [], cancellable, only,
+    accounts: {}, added: [], cancellable, drives: null, driveView: null,
   };
-  if (only) {
-    flow.apps = new Set([only]);
-    flow.queue = STEPS_FOR[only];
-    flow.step = flow.queue[0];
-  }
   root = document.getElementById("onboarding");
   root.hidden = false;
   // Set-up covers the whole window, title bar included; the window buttons hide beneath it.
@@ -73,19 +68,43 @@ function cancel() {
   if (flow.added.length) onFinish?.();
 }
 
-const order = () => (flow.only ? [...flow.queue, "done"] : ["welcome", "apps", ...flow.queue, "done"]);
+const order = () => [...(flow.start === "apps" ? [] : ["welcome"]), "apps", ...flow.queue, "done"];
 
-function go(step) {
-  if (step === "done" && flow.only) {
-    close();
-    onFinish?.();
-    return;
-  }
+async function go(step) {
+  if (step === "done" && await drivesToConnect()) step = "drive";
   const steps = order();
   const forward = steps.indexOf(step) >= steps.indexOf(flow.step);
   flow.step = step;
+  if (step === "drive") connectNextDrive();
   show(forward ? "forward" : "back");
   if (step === "find" && flow.search === "idle") search();
+}
+
+/** Once, when the libraries are in: are their songs there? If not, connecting the drive is one more step. */
+async function drivesToConnect() {
+  if (flow.drives) return flow.drives.length > 0;
+  const addedLibrary = flow.reading || flow.accounts.foobar2000?.result;
+  if (!addedLibrary) return false;
+  const giveUp = new Promise((resolve) => setTimeout(resolve, 8000, [])); // a drive that has stopped answering
+  flow.drives = await Promise.race([missingDrives(), giveUp]);
+  if (flow.drives.length && !flow.queue.includes("drive")) flow.queue = [...flow.queue, "drive"];
+  return flow.drives.length > 0;
+}
+
+function connectNextDrive() {
+  const [drive] = flow.drives;
+  const current = () => flow.step === "drive" && flow.drives[0] === drive;
+  connectDrive(drive, (view) => {
+    if (!current()) return;
+    flow.driveView = view;
+    show("none");
+  }, () => current() && nextDrive());
+}
+
+function nextDrive() {
+  flow.drives.shift();
+  if (flow.drives.length) connectNextDrive();
+  else go("done");
 }
 
 /** The step after (or before) this one, in the order the picked apps set up. */
@@ -94,9 +113,9 @@ const previous = () => order()[order().indexOf(flow.step) - 1] ?? "apps";
 
 function show(direction = "forward") {
   const body = { welcome, apps, location, find, history, lastfm: () => account("lastfm"),
-    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, done }[flow.step]();
+    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, drive, done }[flow.step]();
   const page = h(`div.oobe-step.enter-${direction}`, body);
-  const dots = flow.only ? flow.queue : ["apps", ...flow.queue];
+  const dots = ["apps", ...flow.queue];
   const progress = dots.length > 1 && dots.includes(flow.step) && h("div.oobe-progress", { "aria-label": `Step ${dots.indexOf(flow.step) + 1} of ${dots.length}` },
     dots.map((s, i) => h(`span${i <= dots.indexOf(flow.step) ? ".on" : ""}`)));
   root.replaceChildren(...[
@@ -112,13 +131,8 @@ function footer(...buttons) {
 }
 
 function back() {
-  if (flow.only && order().indexOf(flow.step) === 0) return h("button.btn.btn-ghost", { onclick: cancel }, "Cancel");
+  if (order().indexOf(flow.step) === 0) return h("button.btn.btn-ghost", { onclick: cancel }, "Cancel");
   return h("button.btn.btn-ghost", { onclick: () => go(previous()) }, "Back");
-}
-
-function monogram(source, i) {
-  if (hasBrand(source.id)) return brandIcon(source.id, 40);
-  return h("span.oobe-monogram", { style: { background: TINTS[source.id] || OTHER_TINTS[i % OTHER_TINTS.length] } }, source.name[0]);
 }
 
 // ---------- steps ----------
@@ -138,14 +152,16 @@ function welcome() {
 
 function apps() {
   const catalog = flow.catalog.length ? flow.catalog : [{ id: "itunes", name: "iTunes / Apple Music", blurb: "", available: true }];
-  const tiles = catalog.map((source, i) => {
+  const connected = new Set(state.sources.map((s) => s.kind));
+  const tiles = catalog.map((source) => {
     const picked = flow.apps.has(source.id);
     const tile = h(`button.oobe-tile${picked ? ".picked" : ""}${source.available ? "" : ".soon"}`, {
       type: "button", "aria-pressed": source.available ? String(picked) : null, disabled: !source.available,
       title: source.available ? null : `${source.name} support is coming soon`,
     },
-      monogram(source, i),
-      h("span.oobe-tile-text", h("b", source.name), source.blurb && h("small", source.blurb),
+      brandIcon(source.id, 40),
+      h("span.oobe-tile-text", h("b", source.name),
+        connected.has(source.id) ? h("small.oobe-connected", "Connected") : source.blurb && h("small", source.blurb),
         !source.available && h("span.oobe-soon", "Coming Soon!")),
       source.available && h("span.oobe-check", icon("check")));
     if (source.available) {
@@ -163,6 +179,7 @@ function apps() {
     onclick: () => {
       // Set up the picked apps in catalogue order.
       flow.queue = catalog.filter((s) => flow.apps.has(s.id)).flatMap((s) => STEPS_FOR[s.id] || []);
+      flow.drives = null;
       go(flow.queue[0] || "done");
     },
   }, "Continue");
@@ -369,6 +386,19 @@ function history() {
   ];
 }
 
+// ---------- the drive the songs are on ----------
+
+function drive() {
+  const { title, body, action, busy, run } = flow.driveView;
+  return [
+    h("h2.oobe-heading", title),
+    h("div.oobe-drive", body),
+    footer(
+      h("button.btn.btn-ghost", { onclick: nextDrive }, "Skip for now"),
+      h("button.btn.btn-primary", { disabled: busy, onclick: run }, busy ? "One moment…" : action)),
+  ];
+}
+
 // ---------- Last.fm and ListenBrainz ----------
 
 const ACCOUNTS = {
@@ -405,7 +435,7 @@ function account(kind) {
       h("p.oobe-sub", r.stopped || !r.source.complete
         ? "TunesBack will fetch the rest of your history the next time it opens."
         : "New listens are fetched each time you open TunesBack."),
-      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, flow.only ? "Done" : "Continue", icon("arrow")));
+      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, "Continue", icon("arrow")));
   }
   const needsKey = kind === "lastfm" && !flow.lastfmKey;
   const user = h("input.input", {
@@ -461,7 +491,7 @@ function account(kind) {
     serviceNote(kind),
     a.error && h("p.oobe-result.error", a.error),
     footer(back(), h("div.oobe-footer-group",
-      !flow.only && h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
+      h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
       connect)),
   ];
 }
@@ -491,7 +521,7 @@ function spotify() {
       h("p.oobe-lead", h("b", number(r.source.play_count)), " listens",
         r.source.first_play ? [" since ", h("b", shortDate(new Date(r.source.first_play * 1000).toISOString()))] : ""),
       h("p.oobe-sub", "Request a new download from Spotify now and then and add it from the Library page to keep it current."),
-      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, flow.only ? "Done" : "Continue", icon("arrow")));
+      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, "Continue", icon("arrow")));
   }
   const importFrom = async (path) => {
     if (!path) return;
@@ -530,7 +560,7 @@ function spotify() {
       : h("div.folder-row", pathInput, h("button.btn.btn-primary", { onclick: () => importFrom(pathInput.value.trim()) }, "Import")),
     serviceNote("spotify"),
     s.error && h("p.oobe-result.error", s.error),
-    footer(back(), flow.only ? h("span") : h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
+    footer(back(), h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
   ];
 }
 
@@ -553,7 +583,7 @@ function foobar() {
       h("p.oobe-sub", r.source.mode === "folder"
         ? `Read ${r.readings} export${r.readings === 1 ? "" : "s"} from ${r.source.path}. New exports saved there are picked up automatically.`
         : `From ${r.source.path}. Export to it again now and then: TunesBack reads it each time it changes.`),
-      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, flow.only ? "Done" : "Continue", icon("arrow")));
+      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, "Continue", icon("arrow")));
   }
   const use = async (path) => {
     if (!path) return;
@@ -590,7 +620,7 @@ function foobar() {
           h("span.oobe-option-icon", icon("folder")), h("b", "Choose a folder of exports"), h("small", "Every export in it becomes a reading")))
       : h("div.folder-row", pathInput, h("button.btn.btn-primary", { onclick: () => use(pathInput.value.trim()) }, "Use this")),
     f.error && h("p.oobe-result.error", f.error),
-    footer(back(), flow.only ? h("span") : h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
+    footer(back(), h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
   ];
 }
 
@@ -632,7 +662,7 @@ function player() {
         : h("p.oobe-lead", h("b", number(r.tracks)), " songs and ", h("b", number(r.plays)), " plays"),
       h("p.oobe-sub", "Connect the player now and then: TunesBack reads it whenever it opens with the player plugged in, and keeps every listen even after the logs are emptied."),
       r.undated > 0 && h("p.oobe-fine", `${number(r.undated)} listens had no time (the player has no clock), so they're left out.`),
-      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, flow.only ? "Done" : "Continue", icon("arrow")));
+      h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, "Continue", icon("arrow")));
   }
   const use = async (path) => {
     if (!path) return;
@@ -691,7 +721,7 @@ function player() {
     manual,
     help,
     footer(back(), h("div.oobe-footer-group",
-      !flow.only && h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
+      h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
       again)),
   ];
 }

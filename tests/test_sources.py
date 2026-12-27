@@ -1,11 +1,16 @@
 """Play sources: Spotify downloads, and Last.fm / ListenBrainz against fake servers."""
 import json
+import ssl
+import threading
 import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
+from tunesback.cards import selftest
 from tunesback.library import LibraryStore
 from tunesback.sources import http, spotify
+from tunesback.sources.catalog import CATALOG
 from tunesback.sources.lastfm import LastFm
 from tunesback.sources.listenbrainz import ListenBrainz
 from tunesback.sources.plays import SourceError, Stopped, sync_history
@@ -127,6 +132,32 @@ def test_lastfm_errors_and_retries(store):
         LastFm("rj", "KEY", base_url=service.url).check()  # the server is gone
 
 
+def test_an_answer_cut_off_half_way_is_asked_for_again():
+    """A connection that drops in the middle of an answer is a hiccup, not the end of the sync."""
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            asked.append(self.path)
+            body = b'{"plays": 1}'
+            self.send_response(503 if len(asked) == 2 else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:5] if len(asked) < 3 else body)
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = http.Client(f"http://127.0.0.1:{server.server_port}", "Test", min_interval=0)
+        assert client.get("/x") == (200, {"plays": 1}) and len(asked) == 3
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 # ---------- ListenBrainz ----------
 
 def test_listenbrainz_sync(store):
@@ -146,3 +177,23 @@ def test_listenbrainz_sync(store):
             ListenBrainz("nope", base_url=service.url).check()
     finally:
         service.close()
+
+
+def test_secure_connections_work_wherever_the_system_keeps_its_certificates(monkeypatch, tmp_path):
+    """The Linux and macOS downloads bring an OpenSSL that looks where the build machine keeps them.
+    On other systems that finds none, and every request fails."""
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "none.pem"))
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path))
+    assert http.ssl_context().cert_store_stats()["x509_ca"] > 50
+
+
+def test_the_self_test_notices_missing_certificates(monkeypatch, tmp_path):
+    """CI runs it in the packaged app, on systems other than the one it was built on."""
+    assert selftest.run(str(tmp_path / "cards.jpg")) == 0
+    monkeypatch.setattr(http, "ssl_context", lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    assert selftest.run(str(tmp_path / "cards.jpg")) == 1
+
+
+def test_the_apps_you_can_connect_come_first():
+    available = [app["available"] for app in CATALOG]
+    assert available == sorted(available, reverse=True) and True in available and False in available

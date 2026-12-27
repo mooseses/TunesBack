@@ -420,6 +420,7 @@ def _play(entry: Entry, resolver: _Resolver, root: str) -> Optional[Play]:
     return Play.make(title, artist or "Unknown Artist", album, from_player_clock(entry.at, entry.utc),
                      ms_played=entry.elapsed_ms, skipped=entry.skipped, album_artist=album_artist,
                      duration_ms=entry.length_ms, location=_file_uri(root, entry.path) if entry.path else None,
+                     clock=entry.at,
                      **{k: v for k, v in extra.items() if v})
 
 

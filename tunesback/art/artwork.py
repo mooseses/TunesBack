@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import logging
 import os
 import threading
@@ -77,7 +78,7 @@ def _remote_bytes(url: str) -> Optional[bytes]:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=10, context=ssl_context()) as response:
             data = response.read(5_000_000)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         log.debug("Couldn't download artwork %s: %s", url, e)
         return None
     if not _is_image(data):

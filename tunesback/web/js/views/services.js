@@ -1,12 +1,13 @@
-// Services: online accounts (Last.fm, ListenBrainz) and downloaded histories
-// (Spotify), with how each one is doing: syncing, up to date, or in trouble.
+// Services: every app TunesBack reads (libraries, players, online accounts and
+// downloaded histories), how each one is doing (syncing, up to date, or in
+// trouble), and connecting more of them.
 
 import { POLICIES, externalLink, openPrivacy } from "../about.js";
 import { call } from "../api.js";
 import { brandIcon } from "../brands.js";
 import { render as renderApp, renderNav, saveSettings, state } from "../app.js";
 import { confirmAction, h, icon, number, relativeTime, shortDate, toast } from "../util.js";
-import { loadLibrary } from "./setup.js";
+import { isReadable, loadLibrary, refresh, removeLibrary, sourceLabel } from "./setup.js";
 
 const NAMES = { lastfm: "Last.fm", listenbrainz: "ListenBrainz", spotify: "Spotify" };
 const PROFILES = {
@@ -20,7 +21,6 @@ let watching = null;
 let progress = { running: false }; // the sync channel's latest progress
 
 const accounts = () => state.sources.filter((s) => s.mode === "account");
-const downloads = () => state.sources.filter((s) => s.mode === "export");
 const date = (seconds) => (seconds ? shortDate(new Date(seconds * 1000).toISOString()) : "—");
 const ago = (seconds) => (seconds ? relativeTime(new Date(seconds * 1000).toISOString()) : "—");
 
@@ -79,19 +79,12 @@ export function render(root) {
     keyInfo = {};
     call("catalog").then((r) => { keyInfo = r.lastfm_key_info || {}; if (state.view === "services") renderApp(); });
   }
-  const list = accounts();
-  const files = downloads();
   root.append(h("div.services",
-    !list.length && !files.length && intro(),
-    (list.length > 0 || files.length > 0) && h("div.services-head",
-      h("h2.section-title", { style: { margin: 0 } }, "Online accounts"),
-      h("div.services-actions",
-        connectButton("lastfm"), connectButton("listenbrainz"))),
-    list.map(accountCard),
-    (list.length > 0 || files.length > 0) && h("h2.section-title", "Downloads"),
-    files.map(downloadCard),
-    (list.length > 0 || files.length > 0) && !files.length && h("div.card.service-empty",
-      h("span", "Import the listening history Spotify lets you download."), connectButton("spotify")),
+    h("div.services-head",
+      h("h2.section-title", "Your apps and services"),
+      h("button.btn.btn-primary", { onclick: () => state.openSetup({ start: "apps", cancellable: true }) },
+        icon("plus"), "Connect more…")),
+    state.sources.map((s) => (isReadable(s) ? libraryCard : s.mode === "account" ? accountCard : downloadCard)(s)),
     settingsCard(),
     privacyCard()));
 }
@@ -107,29 +100,31 @@ function privacyCard() {
         " · ", h("button.link-button", { type: "button", onclick: openPrivacy }, "TunesBack's privacy policy"))));
 }
 
-/** Set-up, just for this service; afterwards, back here. */
-function connect(kind) {
-  state.openSetup({ only: kind, cancellable: true, finish: async () => { await loadLibrary(); renderApp(); } });
-}
-
-function connectButton(kind) {
-  const label = kind === "spotify" ? "Import Spotify history" : `Connect ${NAMES[kind]}`;
-  return h("button.btn", { onclick: () => connect(kind) },
-    icon(kind === "spotify" ? "download" : "plus"), label);
-}
-
-function intro() {
-  const option = (kind, text) => h("button.oobe-option.service-option", {
-    type: "button", onclick: () => connect(kind),
-  }, brandIcon(kind, 40), h("b", NAMES[kind]), h("small", text));
-  return h("div.card.services-intro",
-    h("span.invite-icon", icon("cloud")),
-    h("h2", "Bring in your listening history"),
-    h("p.muted", "Services that log every listen give TunesBack the time you played each song: streaks, your listening clock, discoveries and more."),
-    h("div.oobe-options",
-      option("lastfm", "Every scrobble. Needs your user name."),
-      option("listenbrainz", "Every listen. Needs your user name."),
-      option("spotify", "From the history Spotify lets you download.")));
+/** A library or a player: what's in it, and whether TunesBack could read it. */
+function libraryCard(source) {
+  const problem = state.readProblems.get(source.path);
+  const readings = state.readings.filter((r) => r.source_id === source.id);
+  const newest = readings.at(-1);
+  const player = source.player?.read_at;
+  const [tone, label] = problem ? ["error", "Couldn't be read"]
+    : player ? ["ok", `Last connected ${relativeTime(`${player}Z`)}`] : ["ok", "Up to date"];
+  return h("div.card.service-card",
+    h("div.service-top",
+      brandIcon(source.kind, 40),
+      h("div.service-name", h("b", sourceLabel(source)), h("span.muted", { title: source.path }, source.path)),
+      h(`span.status-pill.${tone}`, h("span.dot"), label),
+      h("div.service-actions",
+        h("button.btn", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
+        h("button.btn.btn-ghost", { onclick: () => removeLibrary(source) }, "Remove"))),
+    problem && h("div.service-error", icon("info"), h("span", problem)),
+    h("div.service-stats", source.counter
+      ? [stat("Songs", number(newest?.track_count || 0)),
+        stat("Plays", number(newest?.total_plays || 0)),
+        stat("Readings", number(readings.length)),
+        stat("Newest reading", newest ? shortDate(newest.date) : "—")]
+      : [stat("Listens", number(source.play_count || 0)),
+        stat("Since", date(source.first_play)),
+        stat("Newest listen", ago(source.last_play))]));
 }
 
 function status(source) {

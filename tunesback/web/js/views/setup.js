@@ -7,11 +7,10 @@
 
 import { call } from "../api.js";
 import { navigate, render as renderApp, runAnalysis, saveSettings, state } from "../app.js";
-import { brandIcon, hasBrand } from "../brands.js";
+import { brandIcon } from "../brands.js";
 import { confirmAction, h, icon, number, relativeTime, segmented, shortDate, toast } from "../util.js";
 
 const showIds = () => !!state.settings.flags?.show_ids;
-const KIND_ICONS = { itunes: "library", lastfm: "wave", listenbrainz: "wave", spotify: "download", rockbox: "player" };
 const PRESETS = [
   ["this_year", "This year"], ["last_year", "Last year"], ["last_12", "Last 12 months"], ["all", "All time"], ["custom", "Custom"],
 ];
@@ -32,6 +31,7 @@ export async function refresh({ quiet = false } = {}) {
     if (!quiet) toast(result.error, { error: true });
     return result;
   }
+  state.readProblems = new Map(result.problems.map((p) => [p.source, p.error]));
   for (const problem of result.problems) toast(problem.error, { error: true, timeout: 6000 });
   if (result.listens) result.newListens = result.listens;
   if (!quiet && state.sources.some((s) => s.mode === "account")) {
@@ -190,11 +190,27 @@ function sourceStats(s) {
     s.mode === "account" && s.last_play ? ` · newest ${relativeTime(new Date(s.last_play * 1000).toISOString())}` : ""];
 }
 
+/** What a source is called on the Library and Services pages. */
+export const sourceLabel = (s) => s.kind === "itunes" ? (s.mode === "folder" ? "iTunes exports" : "iTunes library")
+  : s.kind === "foobar2000" ? (s.mode === "folder" ? "foobar2000 exports" : "foobar2000 statistics")
+    : s.kind === "rockbox" ? (s.player?.target ? `Rockbox · ${s.player.target}` : "Rockbox player") : s.name;
+
+/** Read from a file or a player here, rather than synced or imported. */
+export const isReadable = (s) => s.counter || s.mode === "device";
+
+/** Ask, then stop reading a library or player and forget what came from it. */
+export async function removeLibrary(s) {
+  const ok = await confirmAction(`Remove ${sourceLabel(s)}?`, s.mode === "device"
+    ? `TunesBack will stop reading the player and forget its listens and readings. Nothing on the player is touched.`
+    : `TunesBack will stop reading ${s.path} and forget its readings. Your music and the file itself aren't touched.`, "Remove");
+  if (!ok) return;
+  const r = await call("remove_library", { source_id: s.id });
+  if (r.error) return toast(r.error, { error: true });
+  state.sources = r.sources; state.readings = r.readings; pickDefaults();
+  if (!state.sources.length) state.openSetup({ start: "welcome" }); else renderApp();
+}
+
 function sourcesCard() {
-  const label = (s) => s.kind === "itunes" ? (s.mode === "folder" ? "iTunes exports" : "iTunes library")
-    : s.kind === "foobar2000" ? (s.mode === "folder" ? "foobar2000 exports" : "foobar2000 statistics")
-      : s.kind === "rockbox" ? (s.player?.target ? `Rockbox · ${s.player.target}` : "Rockbox player") : s.name;
-  const readable = (s) => s.counter || s.mode === "device";
   const detail = (s) => s.mode === "account" ? `@${s.path}` : s.path;
   return h("div.card",
     h("div.card-title", "Your music",
@@ -204,25 +220,14 @@ function sourcesCard() {
         h("button.btn", { onclick: () => state.openSetup({ start: "apps", cancellable: true }) }, icon("plus"), "Add source"))),
     state.sources.length
       ? h("div.source-list", state.sources.map((s) => h("div.source-row",
-        hasBrand(s.kind) ? brandIcon(s.kind, 38) : h(`span.source-icon.kind-${s.kind}`, icon(KIND_ICONS[s.kind] || "song")),
+        brandIcon(s.kind, 38),
         h("div.source-text",
-          h("b", label(s)),
+          h("b", sourceLabel(s)),
           h("small", { title: s.path }, detail(s)),
           h("small", sourceStats(s), showIds() && ` · source #${s.id}`)),
-        readable(s) && h("button.btn.btn-ghost", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
-        !readable(s) && h("button.btn.btn-ghost", { onclick: () => navigate("services") }, icon("cloud"), "Manage"),
-        readable(s) && h("button.btn.btn-ghost", {
-          onclick: async () => {
-            const ok = await confirmAction(`Remove ${label(s)}?`, s.mode === "device"
-              ? `TunesBack will stop reading the player and forget its listens and readings. Nothing on the player is touched.`
-              : `TunesBack will stop reading ${s.path} and forget its readings. Your music and the file itself aren't touched.`, "Remove");
-            if (!ok) return;
-            const r = await call("remove_library", { source_id: s.id });
-            if (r.error) return toast(r.error, { error: true });
-            state.sources = r.sources; state.readings = r.readings; pickDefaults();
-            if (!state.sources.length) state.openSetup({ start: "welcome" }); else renderApp();
-          },
-        }, "Remove"))))
+        isReadable(s) && h("button.btn.btn-ghost", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
+        !isReadable(s) && h("button.btn.btn-ghost", { onclick: () => navigate("services") }, icon("cloud"), "Manage"),
+        isReadable(s) && h("button.btn.btn-ghost", { onclick: () => removeLibrary(s) }, "Remove"))))
       : h("div.empty", "Nothing here yet. Add your iTunes library, foobar2000, a Rockbox player, Last.fm, ListenBrainz or Spotify history."));
 }
 

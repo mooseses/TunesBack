@@ -16,6 +16,7 @@ from typing import Iterator, Optional
 log = logging.getLogger(__name__)
 
 SYSTEM = platform.system()
+MOUNTS = "/proc/self/mounts"  # Linux: the drives and shares mounted now
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,15 +90,31 @@ def _linux_candidates(uri: FileUri) -> Iterator[str]:
         if not entry.startswith("kio-fuse-"):
             continue
         smb = os.path.join(runtime, entry, "smb")
-        for host in _listdir(smb):
+        # Opened with your user name ("me@nas") as well as without: the latter may refuse every file.
+        for host in sorted(_listdir(smb), key=lambda host: "@" not in host):
             for mounted_share in _listdir(os.path.join(smb, host)):
                 if mounted_share.casefold() == share_l:
                     yield under(os.path.join(smb, host, mounted_share))
 
-    # Manual mounts
-    user = os.environ.get("USER", "")
-    for base in ("/mnt", "/media", f"/media/{user}", f"/run/media/{user}"):
+    # Mounted by hand or by /etc/fstab
+    for folder in _mounted_shares(share_l):
+        yield under(folder)
+    for base in ("/mnt", "/media", f"/media/{user()}", f"/run/media/{user()}"):
         yield os.path.join(base, *parts)
+
+
+def _mounted_shares(share: str) -> Iterator[str]:
+    """The folders a network share (its name, lower case) is mounted on."""
+    try:
+        with open(MOUNTS, encoding="utf-8", errors="surrogateescape") as f:
+            table = f.read()
+    except OSError:
+        return
+    for line in table.splitlines():
+        # "//nas/My\040Music /mnt/music cifs ro,relatime 0 0", spaces and tabs written as octal
+        source, folder, kind = [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), part) for part in line.split(" ")[:3]]
+        if kind in ("cifs", "smb3") and source.rstrip("/").rpartition("/")[2].casefold() == share:
+            yield folder
 
 
 def _macos_candidates(uri: FileUri) -> Iterator[str]:
@@ -113,6 +130,10 @@ def _macos_candidates(uri: FileUri) -> Iterator[str]:
             yield os.path.join("/Volumes", volume, *parts[1:])
 
 
+def user() -> str:
+    return os.environ.get("USER", "")
+
+
 def _listdir(path: str) -> list[str]:
     try:
         return sorted(os.listdir(path))
@@ -120,25 +141,26 @@ def _listdir(path: str) -> list[str]:
         return []
 
 
+def candidates(uri: FileUri) -> Iterator[str]:
+    """The paths on this computer where a library location can be, likeliest first."""
+    if uri.host is None:
+        yield _local_path(uri)
+        if SYSTEM == "Darwin":
+            yield from _macos_candidates(uri)
+    elif SYSTEM == "Windows":
+        yield from _windows_candidates(uri)
+    elif SYSTEM == "Darwin":
+        yield from _macos_candidates(uri)
+    else:
+        yield from _linux_candidates(uri)
+
+
 def resolve_location(uri: Optional[str]) -> Optional[str]:
     """Return an existing local path for a library location, or None."""
     parsed = parse_file_uri(uri) if uri else None
     if parsed is None:
         return None
-
-    if parsed.host is None:
-        local = _local_path(parsed)
-        candidates: Iterator[str] = iter([local])
-        if SYSTEM == "Darwin" and local.startswith("/") and not os.path.exists(local):
-            candidates = iter([local, *_macos_candidates(parsed)])
-    elif SYSTEM == "Windows":
-        candidates = _windows_candidates(parsed)
-    elif SYSTEM == "Darwin":
-        candidates = _macos_candidates(parsed)
-    else:
-        candidates = _linux_candidates(parsed)
-
-    for candidate in candidates:
+    for candidate in candidates(parsed):
         if os.path.exists(candidate):
             return candidate
     log.debug("No local file for %s", uri)

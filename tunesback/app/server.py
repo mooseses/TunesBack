@@ -29,6 +29,7 @@ MAX_BODY = 1_000_000
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("font/ttf", ".ttf")
+mimetypes.add_type("image/svg+xml", ".svg")
 
 
 def _static_path(url_path: str) -> Path | None:

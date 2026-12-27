@@ -6,6 +6,7 @@ Skipped unless Playwright is installed (pip install playwright && playwright ins
 TUNESBACK_E2E_CHROMIUM=path uses another Chromium; TUNESBACK_E2E_SHOTS=folder keeps a screenshot
 of each step (CI uploads them).
 """
+import contextlib
 import json
 import os
 import re
@@ -30,13 +31,18 @@ TIMEOUT = 90_000  # ms: an import, a sync or an analysis
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
+    with running(tmp_path_factory.mktemp("home")) as app:
+        yield app
+
+
+@contextlib.contextmanager
+def running(home, *options):
     """The app on a free port with fake services, in a home of its own: (url, fake_app.json)."""
-    home = tmp_path_factory.mktemp("home")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     log = (home / "app.log").open("w")
-    process = subprocess.Popen([sys.executable, "-m", "tests.fake_app", "--home", str(home), "--port", str(port), "--no-open"],
+    process = subprocess.Popen([sys.executable, "-m", "tests.fake_app", "--home", str(home), "--port", str(port), "--no-open", *options],
                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
     url = f"http://127.0.0.1:{port}/"
     try:
@@ -60,24 +66,33 @@ def app(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def page(app):
-    shots = os.environ.get("TUNESBACK_E2E_SHOTS")
-    if shots:
-        Path(shots).mkdir(parents=True, exist_ok=True)
+def browser():
     with sync_api.sync_playwright() as p:
         chromium = os.environ.get("TUNESBACK_E2E_CHROMIUM")
         browser = p.chromium.launch(executable_path=chromium) if chromium else p.chromium.launch()
-        context = browser.new_context(viewport={"width": 1228, "height": 800})
-        context.set_default_timeout(TIMEOUT)
-        page = context.new_page()
-        page.problems = []
-        page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
-        page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
-        page.on("response", lambda r: r.status >= 500 and page.problems.append(f"{r.status} from {r.url}"))
-        page.shot = lambda name: shots and page.screenshot(path=str(Path(shots) / f"{name}.png"))
-        page.goto(app[0])
-        yield page
+        yield browser
         browser.close()
+
+
+@pytest.fixture(scope="module")
+def page(app, browser):
+    return open_page(browser, app[0])
+
+
+def open_page(browser, url):
+    shots = os.environ.get("TUNESBACK_E2E_SHOTS")
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+    context = browser.new_context(viewport={"width": 1228, "height": 800})
+    context.set_default_timeout(TIMEOUT)
+    page = context.new_page()
+    page.problems = []
+    page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
+    page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
+    page.on("response", lambda r: r.status >= 500 and page.problems.append(f"{r.status} from {r.url}"))
+    page.shot = lambda name: shots and page.screenshot(path=str(Path(shots) / f"{name}.png"))
+    page.goto(url)
+    return page
 
 
 def count(text: str) -> int:
@@ -156,6 +171,124 @@ def test_overview_counts_each_listen_once(page, app):
     assert not page.problems, page.problems
 
 
+# What a tile looks like: its size, and where everything you can see in it is, without the editing
+# toolbar and the icon that shows until a cover has loaded.
+SHAPE = """(tile) => {
+  const box = tile.getBoundingClientRect();
+  const place = (r, from) => [r.left - from.left, r.top - from.top, r.width, r.height].map((v) => v.toFixed(1)).join(" ");
+  return [place(box, box), ...[...tile.querySelectorAll("*")]
+    .filter((e) => !e.closest(".widget-edit, .art > *") && e.getClientRects().length)
+    .map((e) => `${e.tagName}.${e.classList[0] ?? ""}: ${place(e.getBoundingClientRect(), box)}`)];
+}"""
+
+
+@pytest.mark.parametrize("size", ["M", "L", "XL"])
+def test_tiles_look_the_same_while_editing(page, size):
+    page.locator('.nav-item[data-view="overview"]').click()
+    before = page.evaluate("""async (size) => {
+      const [{ state, render }, { WIDGETS, shows }] = [await import("/js/app.js"), await import("/js/views/widgets.js")];
+      const before = state.settings.overview_tiles;
+      state.settings.overview_tiles = Object.keys(WIDGETS).filter((id) => shows(id, state.report) && WIDGETS[id].sizes.includes(size))
+        .map((id) => ({ id, size }));
+      render();
+      return before;
+    }""", size)
+
+    def tiles():
+        page.wait_for_function("""document.getAnimations().every(
+          (a) => a.playState !== "running" || a.effect.getTiming().iterations === Infinity)""")
+        return page.evaluate(f"""() => {{
+          const grid = document.querySelector("#content .widgets").getBoundingClientRect();
+          return Object.fromEntries([...document.querySelectorAll("#content .widgets > .w")].map((tile) => {{
+            const box = tile.getBoundingClientRect();
+            return [tile.dataset.id, [`at ${{box.left - grid.left}} ${{box.top - grid.top}}`, ...({SHAPE})(tile)]];
+          }}));
+        }}""")
+
+    normal = tiles()
+    assert len(normal) > 5
+    page.get_by_role("button", name="Customize").click()
+    editing = tiles()
+    page.shot(f"05-editing-{size}")
+    pressed = {}
+    for tile in normal:
+        card = page.locator(f'#content .w[data-id="{tile}"]')
+        card.evaluate("(card) => card.scrollIntoView({ block: 'center' })")
+        box = card.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        pressed[tile] = page.locator(".w-ghost").evaluate(SHAPE)
+        page.mouse.up()
+        sync_api.expect(page.locator(".w-ghost")).to_have_count(0)
+    page.get_by_role("button", name="Done").click()
+    page.evaluate("""async (before) => {
+      const { state, render } = await import("/js/app.js");
+      state.settings.overview_tiles = before;
+      render();
+    }""", before)
+
+    assert [tile for tile in normal if editing[tile] != normal[tile]] == [], "different in edit mode"
+    assert [tile for tile in normal if pressed[tile] != normal[tile][1:]] == [], "different while pressed"
+    assert not page.problems, page.problems
+
+
+def test_widget_previews_show_one_text(page):
+    page.locator('.nav-item[data-view="overview"]').click()
+    page.get_by_role("button", name="Customize").click()
+    page.locator('#content .w[data-id="age"]').get_by_role("button", name="Remove").click()
+    page.get_by_role("button", name="Add widget").first.click()
+    drawer = page.get_by_role("dialog", name="Add widgets")
+    sync_api.expect(drawer.locator(".widget-preview .long").first).to_be_visible()
+    sync_api.expect(drawer.locator(".widget-preview .short:visible")).to_have_count(0)
+    drawer.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Undo").first.click()
+    page.get_by_role("button", name="Done").click()
+    assert not page.problems, page.problems
+
+
+@pytest.mark.parametrize("size, songs, albums", [("M", 3, 4), ("L", 3, 4), ("XL", 5, 9)])
+def test_lists_fill_their_tiles(page, size, songs, albums):
+    page.locator('.nav-item[data-view="overview"]').click()
+    before = page.evaluate("""async (size) => {
+      const { state, render } = await import("/js/app.js");
+      const before = state.settings.overview_tiles;
+      state.settings.overview_tiles = [{ id: "top-songs", size }, { id: "top-albums", size }];
+      render();
+      return before;
+    }""", size)
+    tile = page.locator('#content .w[data-id="top-songs"]')
+    sync_api.expect(tile.locator(".mini-row:visible")).to_have_count(songs)
+    bottom = tile.evaluate("(tile) => tile.getBoundingClientRect().bottom")
+    last = tile.locator(".mini-row:visible").last.evaluate("(row) => row.getBoundingClientRect().bottom")
+    assert 10 <= bottom - last <= 24, "the last song sits just above the tile's edge"
+
+    wall = page.locator('#content .w[data-id="top-albums"]')
+    covers = wall.locator(".cover:visible")
+    sync_api.expect(covers).to_have_count(albums)
+    boxes = [covers.nth(i).bounding_box() for i in range(albums)]
+    assert all(abs(box["width"] - box["height"]) < 1.5 for box in boxes), "covers are square"
+    if size == "XL":  # edge to edge
+        outside = wall.bounding_box()
+        assert max(box["y"] + box["height"] for box in boxes) > outside["y"] + outside["height"] - 2
+        assert max(box["x"] + box["width"] for box in boxes) > outside["x"] + outside["width"] - 2
+    page.evaluate("""async (before) => {
+      const { state, render } = await import("/js/app.js");
+      state.settings.overview_tiles = before;
+      render();
+    }""", before)
+    assert not page.problems, page.problems
+
+
+def test_widget_previews_show_covers(page, browser):
+    fresh = open_page(browser, page.url)  # hasn't loaded any covers, and the standard layout has no Top albums
+    fresh.get_by_role("button", name="Customize").click()
+    fresh.get_by_role("button", name="Add widget").first.click()
+    drawer = fresh.get_by_role("dialog", name="Add widgets")
+    sync_api.expect(drawer.locator(".widget-preview .cover .art.loaded").first).to_be_visible()
+    assert not fresh.problems, fresh.problems
+    fresh.context.close()
+
+
 def test_every_page(page):
     for view, ready in [("charts", ".rows > *"), ("age", "h1, h2"), ("services", ".service-card")]:
         page.locator(f'.nav-item[data-view="{view}"]').click()
@@ -169,15 +302,71 @@ def test_services_show_each_source_and_sync_again(page, app):
     _, info = app
     page.locator('.nav-item[data-view="services"]').click()
     cards = page.locator(".service-card")
-    sync_api.expect(cards).to_have_count(3)  # Last.fm and ListenBrainz accounts, the Spotify download
-    listens = sorted(count(c.locator(".service-stat", has_text="Listens").inner_text()) for c in cards.all())
+    sync_api.expect(cards).to_have_count(4)  # the iTunes library, Last.fm and ListenBrainz accounts, the Spotify download
+    listens = sorted(count(stat.inner_text()) for stat in page.locator(".service-stat", has_text="Listens").all())
     assert listens == sorted([info["plays"]["lastfm"], info["plays"]["listenbrainz"], info["plays"]["spotify"]])
+
+    itunes = cards.filter(has_text="iTunes library")
+    assert count(itunes.locator(".service-stat", has_text="Plays").inner_text()) > 0
+    path = itunes.locator(".service-name span")
+    assert path.evaluate("el => getComputedStyle(el).display") == "block"  # "…" ends a long path only in a block
+    library = Path(path.inner_text())
+    library.rename(library.with_suffix(".away"))
+    itunes.get_by_role("button", name="Read now").click()
+    sync_api.expect(itunes.locator(".status-pill")).to_have_text("Couldn't be read")
+    sync_api.expect(itunes.locator(".service-error")).to_be_visible()
+    library.with_suffix(".away").rename(library)
+    itunes.get_by_role("button", name="Read now").click()
+    sync_api.expect(itunes.locator(".status-pill")).to_have_text("Up to date")
+    sync_api.expect(itunes.locator(".service-error")).to_have_count(0)
+    itunes.get_by_role("button", name="Remove").click()
+    confirm = page.locator("dialog[open]")
+    sync_api.expect(confirm).to_contain_text("Your music and the file itself aren't touched")
+    confirm.get_by_role("button", name="Cancel").click()
 
     lastfm = cards.filter(has_text="Last.fm")
     lastfm.get_by_role("button", name="Sync now").click()
     sync_api.expect(lastfm.get_by_role("button", name="Sync now")).to_be_enabled()
     assert not lastfm.locator(".service-error").count()
     assert count(lastfm.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["lastfm"]
+    assert not page.problems, page.problems
+
+
+# What an app's logo is drawn from: shapes, or a picture that has to be there.
+LOGOS = """tiles => Promise.all(tiles.map(async tile => {
+  const svg = tile.querySelector(".brand-icon svg");
+  const pictures = [...svg?.querySelectorAll("image") ?? []].map(i => i.getAttribute("href"));
+  const loaded = await Promise.all(pictures.map(src => new Promise(done => {
+    const img = new Image();
+    img.onload = () => done(img.naturalWidth > 0);
+    img.onerror = () => done(false);
+    img.src = src;
+  })));
+  return [tile.querySelector("b").textContent, !!svg?.querySelector("path, polygon, image") && loaded.every(Boolean)];
+}))"""
+
+
+def test_connect_more_apps_from_services(page):
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="services"]').click()
+    page.get_by_role("button", name="Connect more…").click()
+    tiles = page.locator(".oobe-tile")
+    expect(tiles).to_have_count(12)
+    page.shot("07-connect-more")
+
+    assert [name for name, logo in tiles.evaluate_all(LOGOS) if not logo] == []
+    soon = [t.is_disabled() for t in tiles.all()]
+    assert soon == [False] * 6 + [True] * 6  # the ones you can connect are at the top
+
+    # Nothing is picked for you, and you can see what's connected already.
+    expect(page.locator(".oobe-tile.picked")).to_have_count(0)
+    connected = [t.locator("b").inner_text() for t in tiles.filter(has_text="Connected").all()]
+    assert connected == ["iTunes / Apple Music", "Last.fm", "ListenBrainz", "Spotify"]
+
+    # It isn't a first run: no welcome to go back to.
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#onboarding")).to_be_hidden()
+    expect(page.locator(".service-card")).to_have_count(4)
     assert not page.problems, page.problems
 
 
@@ -189,6 +378,37 @@ def test_wrapped_draws_every_card(page):
     page.evaluate("document.querySelector('.card-tile:last-of-type')?.scrollIntoView()")
     page.wait_for_function("[...document.querySelectorAll('.card-tile img')].every((i) => i.complete && i.naturalWidth > 0)")
     page.shot("07-wrapped")
+    assert not page.problems, page.problems
+
+
+def card_images(page) -> dict[str, str]:
+    """Each card on the Wrapped page as (a hash of) the image that is on screen."""
+    page.wait_for_function("""() => { const all = [...document.querySelectorAll('.card-tile')];
+        return all.length >= 5 && all.every((t) => !t.classList.contains('loading') && !t.classList.contains('updating')
+          && t.querySelector('img')?.naturalWidth > 0); }""")
+    return page.evaluate("""async () => {
+        const out = {};
+        for (const img of document.querySelectorAll('.card-tile img')) {
+          const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 106 });
+          canvas.getContext('2d').drawImage(img, 0, 0, 60, 106);
+          out[img.alt] = canvas.toDataURL();
+        }
+        return out;
+      }""")
+
+
+def test_wrapped_shows_the_recap_you_just_made(page):
+    """The browser keeps card images by their address: another recap's cards need their own."""
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    before = card_images(page)
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.get_by_role("button", name="All time").click()
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    after = card_images(page)
+    assert "Top songs card" in before and "Top songs card" in after, (list(before), list(after))
+    assert after["Top songs card"] != before["Top songs card"]
     assert not page.problems, page.problems
 
 
@@ -206,7 +426,6 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     expect = sync_api.expect
     page.locator('.nav-item[data-view="setup"]').click()
     page.get_by_role("button", name="Add source").click()
-    page.locator(".oobe-tile", has_text="iTunes").click()  # picked already: not this time
     for name in ("foobar2000", "Rockbox"):
         page.locator(".oobe-tile", has_text=name).click()
     page.get_by_role("button", name="Continue").click()
@@ -237,4 +456,92 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     page.wait_for_load_state("networkidle")
     expect(rows.filter(has_text="Rockbox")).to_be_visible()
     page.shot("10-library")
+
+    page.locator('.nav-item[data-view="services"]').click()
+    cards = page.locator(".service-card")
+    expect(cards).to_have_count(6)
+    rockbox = cards.filter(has_text="Rockbox · ipodvideo")
+    assert count(rockbox.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["rockbox"]
+    foobar = cards.filter(has_text="foobar2000 statistics")
+    assert count(foobar.locator(".service-stat", has_text="Plays").inner_text()) == info["plays"]["foobar2000"]
+    page.shot("11-services")
     assert not page.problems, page.problems
+
+
+def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
+    expect = sync_api.expect
+    with running(tmp_path, "--nas") as (url, info):
+        page = open_page(browser, url)
+        page.get_by_role("button", name="Get started").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Use this library").click()
+        page.locator(".oobe-heading", has_text="Got it!").wait_for()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Skip for now").click()
+
+        # The last step of set-up: a wrong name first, then the right one.
+        expect(page.locator(".oobe-heading")).to_have_text("Your songs are on HomeNAS")
+        page.shot("nas-1-connect")
+        page.get_by_role("button", name="Connect").click()
+        page.get_by_label("User name on HomeNAS").fill("nobody")
+        page.shot("nas-2-user")
+        page.get_by_role("button", name="Sign in").click()
+        page.shot("nas-3-sign-in")
+        page.get_by_role("button", name="I've signed in").click()
+        expect(page.locator(".oobe-result.error")).to_have_text("HomeNAS still isn't connected.")
+        page.get_by_label("User name on HomeNAS").fill(USER)
+        page.shot("nas-4-again")
+        page.get_by_role("button", name="Sign in").click()
+        page.get_by_role("button", name="I've signed in").click()
+        page.get_by_role("button", name="See my stats").click()
+        expect(page.locator(".art.loaded").first).to_be_visible()
+        assert page.locator("#notice").is_hidden()
+
+        # The next start, without the drive: a reminder. KDE still knows the password, so it's one press.
+        Path(info["mounts"]).write_text("")
+        page.reload()
+        notice = page.locator("#notice")
+        expect(notice).to_contain_text("Your songs are on HomeNAS, which isn't connected")
+        page.shot("nas-5-reminder")
+        notice.get_by_role("button", name="Connect").click()
+        expect(page.locator(".toast")).to_contain_text("HomeNAS is connected")
+        expect(notice).to_be_hidden()
+
+        # With steps left for you, the reminder shows them in a dialog.
+        Path(info["mounts"]).write_text("")
+        page.evaluate("""() => fetch("/api/update_settings", {method: "POST", body: '{"changes": {"share_users": {}}}', headers: {
+            "Content-Type": "application/json", "X-TunesBack-Token": document.querySelector("meta[name=tunesback-token]").content}})""")
+        page.reload()
+        notice.get_by_role("button", name="Connect").click()
+        dialog = page.locator("#message-dialog")
+        expect(dialog.locator("h2")).to_have_text("Your songs are on HomeNAS")
+        page.shot("nas-6-dialog")
+        dialog.get_by_role("button", name="Not now").click()
+        expect(notice).to_be_visible()
+        notice.get_by_role("button", name="Connect").click()
+        dialog.get_by_label("User name on HomeNAS").fill(USER)
+        page.keyboard.press("Enter")
+        expect(page.locator(".toast")).to_contain_text("HomeNAS is connected")
+        expect(dialog).to_be_hidden()
+        expect(notice).to_be_hidden()
+
+        # Closed, it stays away until the next start.
+        Path(info["mounts"]).write_text("")
+        page.reload()
+        notice.get_by_role("button", name="Close").click()
+        page.locator('.nav-item[data-view="services"]').click()
+        expect(notice).to_be_hidden()
+
+        # Adding an account doesn't bring it up again: only a library has songs on a drive.
+        page.get_by_role("button", name="Connect more…").click()
+        setup = page.locator("#onboarding")
+        setup.locator(".oobe-tile", has_text="Last.fm").click()
+        setup.get_by_role("button", name="Continue").click()
+        page.locator("#oobe-lastfm-user").fill(USER)
+        setup.get_by_role("button", name="Connect").click()
+        setup.get_by_role("button", name="Continue").click()
+        expect(setup.locator(".oobe-title")).to_have_text("You're all set")
+        setup.get_by_role("button", name="See my stats").click()
+        expect(setup).to_be_hidden()
+        assert not page.problems, page.problems

@@ -115,7 +115,8 @@ The first time you open TunesBack, it asks which music apps you use and sets eac
 **iTunes / Apple Music.** iTunes keeps a running play count per song, not a history, so TunesBack takes a
 *reading* of your library each time it opens and compares readings to see what you played in between. It
 finds the library on this computer or a network drive; otherwise point it to the file (in iTunes or Music:
-**File → Library → Export Library**). Older exports can be added as extra readings to go further back. On
+**File → Library → Export Library**). Album covers come from the song files, so if those are on a drive that isn't
+connected, TunesBack helps you connect it. Older exports can be added as extra readings to go further back. On
 Windows, *Edit → Preferences → Advanced → Share iTunes Library XML with other applications* keeps the file
 up to date.
 
@@ -150,7 +151,9 @@ streaming history** (it can take a few days), then choose the `.zip` Spotify sen
 data" download works too, with your last year. A listen counts from 30 seconds on, like on Spotify; podcasts
 and audiobooks are left out. Add a newer download to update.
 
-The **Services** page shows each account's sync status, how much history is imported and its recent syncs.
+The **Services** page shows every app you've connected and how it's doing: what's in a library or player and when
+it was last read, or an account's sync status, how much history is imported and its recent syncs. **Connect more…**
+adds another.
 
 ## How the numbers are worked out
 
@@ -284,9 +287,13 @@ from the changelog and checksums. Pre-release versions are published as pre-rele
 - Typefaces under the SIL Open Font License: [Figtree](https://github.com/erikdkennedy/figtree),
   [Instrument Serif](https://github.com/Instrument/instrument-serif), [Space Mono](https://github.com/googlefonts/spacemono)
   and [Anton](https://github.com/googlefonts/AntonFont).
-- Service logos from [Simple Icons](https://simpleicons.org/) (CC0); the ListenBrainz logo is by the
-  [MetaBrainz Foundation](https://github.com/metabrainz/design-system) (CC BY-SA 4.0). The marks belong to their
-  owners and only name the services.
+- App and service logos from [Simple Icons](https://simpleicons.org/) (CC0); the ListenBrainz logo is by the
+  [MetaBrainz Foundation](https://github.com/metabrainz/design-system) (CC BY-SA 4.0). The logos of
+  [Rockbox](https://github.com/Rockbox/rockbox), [MediaMonkey](https://github.com/mediamonkeyserver/mms) (both GPL-2.0+),
+  [Navidrome](https://github.com/navidrome/navidrome) and
+  [Strawberry](https://github.com/strawberrymusicplayer/strawberry) (both GPL-3.0) come from their own projects;
+  MusicBee's is [its own](https://www.getmusicbee.com/). The marks belong to their owners and only name the apps
+  and services.
 
 ## License
 

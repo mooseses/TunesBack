@@ -1,6 +1,7 @@
 """Rockbox players and foobar2000 statistics: reading them, and everything that happens to them
 afterwards (logs rotated, set aside by the scrobbler plugin, uploaded and deleted, tags
 changed, exports saved again), so each listen and each play counts once."""
+import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -274,6 +275,72 @@ def test_a_listen_from_before_any_reading_still_counts(store, player):
     assert store.refresh(source)[0].plays == 1
 
 
+def move_to(monkeypatch, zone):
+    """This computer is now set to another time zone."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+
+
+def test_a_new_time_zone_doesnt_count_listens_again(store, player, monkeypatch):
+    source = device(store, player)
+    player.update_database()
+    for i in range(5):
+        player.play(player.songs[i % 4], datetime(2025, 3, 1, 20, 10 * i))
+    assert store.refresh(source)[0].plays == 5
+    before = stored(store, source)
+
+    move_to(monkeypatch, "Asia/Tokyo")
+    assert store.refresh(source)[0].plays == 0
+    assert stored(store, source) == before  # and those already there keep their times
+    player.play(player.songs[0], datetime(2025, 3, 5, 20, 0))
+    assert store.refresh(source)[0].plays == 1
+    move_to(monkeypatch, "America/New_York")
+    assert store.refresh(source)[0].plays == 0
+    assert len(stored(store, source)) == 6
+
+
+def test_a_scrobbler_log_in_utc_and_the_playback_log_agree(store, player):
+    """The scrobbler log can say its times are UTC; the playback log, read on its own once that
+    one is gone, can't. The same lines are the same listens."""
+    source = device(store, player)
+    player.play(player.songs[0], datetime(2025, 3, 1, 20, 0))
+    player.run_scrobbler_plugin(delete_log=False)
+    player.scrobbler_log.write_text(player.scrobbler_log.read_text().replace("#TZ/UNKNOWN", "#TZ/UTC"))
+    assert store.refresh(source)[0].plays == 1
+    player.upload_scrobbles()
+    assert store.refresh(source)[0].plays == 0
+
+
+def as_beta_2(path, forget_clock=True):
+    """Turn a library into one written by Beta 2 (schema 2), or one Beta 2 opened since."""
+    db = sqlite3.connect(path)
+    if forget_clock:
+        db.executescript("ALTER TABLE plays DROP COLUMN clock; DROP TABLE IF EXISTS meta;")
+    db.execute("PRAGMA user_version = 2")
+    db.commit()
+    db.close()
+
+
+@pytest.mark.parametrize("forget_clock", [True, False])
+def test_a_player_read_by_beta_2_then_a_new_time_zone(tmp_path, player, monkeypatch, forget_clock):
+    path = tmp_path / "library.sqlite"
+    store = LibraryStore(path)
+    source = device(store, player)
+    for i in range(5):
+        player.play(player.songs[i % 4], datetime(2025, 3, 1, 20, 10 * i))
+    store.refresh(source)
+    store.close()
+    as_beta_2(path, forget_clock)
+    store = LibraryStore(path)
+    try:
+        assert store.refresh(source)[0].plays == 0  # read once in the same time zone
+        move_to(monkeypatch, "Asia/Tokyo")
+        assert store.refresh(source)[0].plays == 0
+        assert len(stored(store, source)) == 5
+    finally:
+        store.close()
+
+
 def test_untagged_files_in_the_scrobbler_log(store, player):
     source = device(store, player)
     player.play(player.songs[3], datetime(2025, 3, 1, 20, 0))  # no tags at all
@@ -414,6 +481,84 @@ def test_a_player_with_only_its_database(api, player):
     assert result["source"]["counter"] and result["tracks"] == 4 and result["plays"] == 4
 
 
+def recap(api, start=None, end=None):
+    result = api.call("analyze", {"period": {"start": start, "end": end}})
+    return result.get("report") or result
+
+
+def plays_of(report, title):
+    return next((s["plays"] for s in report["songs"] if s["title"] == title), 0)
+
+
+def test_turning_on_logging_keeps_the_counts_from_before(api, player):
+    airbag, paranoid, joga = player.songs[:3]
+    airbag.play_count, joga.play_count = 2000, 7
+    player.update_database()
+    touch(player.dir / "database_idx.tcd", datetime(2024, 1, 1, 12))
+    api.call("add_library", {"path": str(player.root), "kind": "rockbox"})
+    assert recap(api)["total_plays"] == 2007
+
+    airbag.play_count += 40  # played in 2024, still without logs
+    for i, song in enumerate((airbag, airbag, paranoid)):  # logging turned on
+        player.play(song, datetime(2025, 3, 1, 20, 10 * i))
+    player.update_database()
+    touch(player.dir / "database_idx.tcd", datetime(2025, 3, 2, 12))
+    api.call("refresh_readings", {})
+
+    everything = recap(api)
+    assert everything["total_plays"] == 2050
+    assert plays_of(everything, "Airbag") == 2042 and plays_of(everything, "Paranoid Android") == 1
+    assert everything["timeline"]["total"] == 3  # only the logs say when
+
+    # Since the first reading: the 40 counted before the logs, and the 3 in them.
+    since = recap(api, "2024-01-02", "2025-12-31")
+    assert since["total_plays"] == 43
+    assert [s["title"] for s in since["new_finds"]] == ["Paranoid Android"]  # Airbag had 2,000 plays already
+    # The 40 were played some time in the 14 months between the readings: mostly 2024.
+    assert recap(api, "2024-01-01", "2024-12-31")["total_plays"] == 40
+    assert recap(api, "2025-01-01", "2025-12-31")["total_plays"] == 3
+    # From the logs on: just the listens.
+    logged = recap(api, "2025-03-02", "2025-12-31")
+    assert "no plays" in logged["error"]
+    player.play(joga, datetime(2025, 4, 1, 20, 0))
+    player.play(paranoid, datetime(2025, 4, 1, 20, 10))
+    api.call("refresh_readings", {})
+    logged = recap(api, "2025-03-02", "2025-12-31")
+    assert logged["total_plays"] == 2 and logged["new_finds"] == []  # Jóga was counted before the logs began
+
+
+def test_counts_and_logs_first_read_together(api, player):
+    """The player already had both when it was added: its counts include its logged listens."""
+    player.songs[0].play_count = 100
+    for i in range(4):
+        player.play(player.songs[i % 2], datetime(2025, 3, 1, 20, 10 * i))
+    player.update_database()
+    touch(player.dir / "database_idx.tcd", datetime(2025, 3, 1, 22))
+    api.call("add_library", {"path": str(player.root), "kind": "rockbox"})
+    assert recap(api)["total_plays"] == 104
+    # Nothing says when the older ones were played: a period only has the logged ones.
+    assert recap(api, "2025-01-01", "2025-12-31")["total_plays"] == 4
+
+
+def test_logs_without_counts_are_unchanged(api, player):
+    player.update_database()
+    for song in player.songs:
+        song.play_count = 0
+    player.play(player.songs[0], datetime(2025, 3, 1, 20, 0))
+    api.call("add_library", {"path": str(player.root), "kind": "rockbox"})
+    assert recap(api)["total_plays"] == 1
+
+
+def test_adding_a_player_again_never_loses_its_history(api, player):
+    player.songs[0].play_count = 4
+    player.update_database()
+    api.call("add_library", {"path": str(player.root), "kind": "rockbox"})
+    (player.dir / "database_idx.tcd").write_bytes(b"damaged")
+    assert "nothing on it records" in api.call("add_library", {"path": str(player.root), "kind": "rockbox"})["error"]
+    after = api.call("library", {})
+    assert len(after["sources"]) == 1 and len(after["readings"]) == 1
+
+
 # --- foobar2000 ---
 
 JAN, JUN = datetime(2025, 1, 2, 10, 0), datetime(2025, 6, 2, 10, 0)
@@ -484,9 +629,39 @@ def test_tags_are_read_once(tmp_path, monkeypatch, store):
     stats.append(Statistic("new", [files[0] + ".new"], 1))
     touch(write_foobar_export(folder / "2025-06.xml", stats), JUN)
     assert [r.status for r in store.refresh(source)] == ["unchanged", "new"]
-    assert reads == []  # known songs reused; the new file isn't on disk, so its name is used
+    # Known songs are reused, but the "FLAC" that couldn't be read is tried again; the new file isn't
+    # on disk, so its name is used.
+    assert reads == [files[2]]
     readings = [r for r in store.readings() if r["source_id"] == source]
     assert [r["total_plays"] for r in readings] == [6, 15]
+
+
+def test_names_guessed_while_the_files_were_away_are_corrected(tmp_path, store):
+    """An export added while the music's drive isn't connected: names come from the paths until it is."""
+    drive = tmp_path / "Drive"
+    drive.mkdir()
+    file = drive / "track_0001.mp3"
+    write_mp3(file, SONGS[0])
+    folder = tmp_path / "exports"
+    away = tmp_path / "Unplugged"
+    drive.rename(away)
+    touch(write_foobar_export(folder / "2025-01.xml", [Statistic("a", [str(file)], 1)]), JAN)
+    source = store.add_source("foobar2000", "folder", str(folder), "local")["id"]
+    [result] = store.refresh(source)
+    [guessed] = store.load(result.reading["id"]).tracks
+    assert guessed.artist != "Radiohead"
+
+    away.rename(drive)
+    touch(write_foobar_export(folder / "2025-06.xml", [Statistic("a", [str(file)], 5)]), JUN)
+    result = store.refresh(source)[1]
+    [song] = store.load(result.reading["id"]).tracks
+    assert (song.name, song.artist, song.album) == ("Airbag", "Radiohead", "OK Computer")
+
+    # And tags once read outlast the files.
+    drive.rename(away)
+    touch(write_foobar_export(folder / "2025-07.xml", [Statistic("a", [str(file)], 6)]), datetime(2025, 7, 1))
+    [song] = store.load(store.refresh(source)[2].reading["id"]).tracks
+    assert (song.name, song.artist, song.album) == ("Airbag", "Radiohead", "OK Computer")
 
 
 def test_foobar2000_through_the_app(api, tmp_path):

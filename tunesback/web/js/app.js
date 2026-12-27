@@ -4,6 +4,7 @@ import { checkForUpdates, openAbout, showUpdate } from "./about.js";
 import { initSidebar, setNativeSidebar, toggleSidebar } from "./sidebar.js";
 import { initWindow, setTitleBarMenu } from "./window.js";
 import * as setup from "./views/setup.js";
+import { remindAboutDrives } from "./views/drives.js";
 import { openOnboarding } from "./views/onboarding.js";
 import * as overview from "./views/overview.js";
 import * as charts from "./views/charts.js";
@@ -28,6 +29,7 @@ export const state = {
   settings: {},
   sources: [],
   readings: [],
+  readProblems: new Map(), // a library's path -> why it couldn't be read last time
   openSetup: (options) => openSetup(options),
   mode: "compare",
   startId: null,
@@ -355,7 +357,7 @@ export function runCommand(id) {
       else toast("Importing exports needs the desktop app");
       break;
     case "refresh":
-      setup.refresh().then(() => { if (state.view === "setup") render(); });
+      setup.refresh().then(() => { if (["setup", "services"].includes(state.view)) render(); });
       break;
     case "generate":
       if (setup.canGenerate()) runAnalysis();
@@ -493,6 +495,10 @@ async function init() {
     return;
   }
   await showLibrary({ recap: true });
+  remindAboutDrives(() => {
+    state.deck = null; // draw the cards again, with covers
+    render();
+  });
   syncInBackground();
   checkUpdatesInBackground();
 }

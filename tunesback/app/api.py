@@ -6,15 +6,13 @@ dict. Expected failures are returned as {"error": message}.
 from __future__ import annotations
 
 import dataclasses
+import getpass
 import logging
 import os
 import platform
 import re
-import subprocess
-import sys
 import threading
 import time
-import webbrowser
 from collections import OrderedDict, deque
 from io import BytesIO
 from pathlib import Path
@@ -24,13 +22,13 @@ from urllib.parse import urlsplit
 
 from .. import __version__, updates
 from ..version import parse as parse_version
-from ..art import artwork
+from ..art import artwork, drives
 from ..art.artwork import ThumbnailCache
 from ..cards import CardChoice, CardData, build_data, catalog, draw, normalize, plan, resolve_theme
 from ..cards.layouts.base import FORMATS
 from ..cards.registry import CARD_TYPES
 from ..cards.themes import THEMES
-from ..library import LibraryStore
+from ..library import LibraryStore, ReadingResult, play_key
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
 from ..recap import build_recap, is_counter, source_name
@@ -38,9 +36,9 @@ from ..sources import foobar2000, http, itunes_xml, lastfm, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
 from ..sources.listenbrainz import ListenBrainz
-from ..sources.plays import SourceError, Stopped, sync_history
+from ..sources.plays import Play, SourceError, SourceRemoved, Stopped, sync_history
 from ..stats.report import Report, build_report
-from . import devtools
+from . import connect, devtools, launch
 from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir
 
 if TYPE_CHECKING:
@@ -55,12 +53,6 @@ def version_label() -> str:
     """For people: "2.0.0 Beta 1"."""
     version = parse_version(__version__)
     return version.display() if version else __version__
-
-
-def relaunch_command() -> list[str]:
-    if getattr(sys, "frozen", False):
-        return [sys.executable, *sys.argv[1:]]
-    return [sys.executable, "-m", "tunesback", *sys.argv[1:]]
 
 
 class UserError(Exception):
@@ -103,6 +95,7 @@ class Api:
     ACTIONS = frozenset({
         "state", "update_settings", "open_logs", "open_website", "open_url", "pick_folder", "pick_file", "progress", "cancel",
         "catalog", "discover", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
+        "missing_drives", "connect_drive",
         "add_account", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
         "window_set_controls_visible", "window_sidebar", "window_toggle_sidebar", "window_theme_changed", "reset_all", "check_updates",
@@ -167,7 +160,7 @@ class Api:
                 self._card_cache.clear()
 
     def open_website(self) -> dict:
-        webbrowser.open(WEBSITE)
+        launch.open_url(WEBSITE)
         return {"ok": True}
 
     # Pages the interface may open in the system browser (help for setting up sources).
@@ -177,19 +170,14 @@ class Api:
         parts = urlsplit(str(url))
         if parts.scheme != "https" or parts.hostname not in self.LINK_HOSTS:
             raise UserError("TunesBack only opens its help pages.")
-        webbrowser.open(parts.geturl())
+        launch.open_url(parts.geturl())
         return {"ok": True}
 
     def restart(self) -> dict:
         """Start a fresh copy of the app, then close this one (e.g. to apply the title bar setting)."""
         if self.window is None:
             raise UserError("Restart TunesBack to apply this change.")
-        kwargs: dict[str, Any] = {"close_fds": True}
-        if platform.system() == "Windows":
-            kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        else:
-            kwargs["start_new_session"] = True
-        subprocess.Popen(relaunch_command(), **kwargs)
+        launch.start_another_copy()
         self.window.close()
         return {"ok": True}
 
@@ -226,11 +214,7 @@ class Api:
     def open_logs(self) -> dict:
         path = log_dir()
         path.mkdir(parents=True, exist_ok=True)
-        system = platform.system()
-        if system == "Windows":
-            os.startfile(path)  # type: ignore[attr-defined]
-        else:
-            subprocess.Popen(["open" if system == "Darwin" else "xdg-open", str(path)])
+        launch.open_folder(str(path))
         return {"path": str(path)}
 
     # --- choosing files ---
@@ -304,7 +288,8 @@ class Api:
         errors = [r.error for r in results if r.status == "error"]
         readings = [r.reading for r in results if r.reading]
         if not readings:
-            self.store.remove_source(source["id"])
+            if source["new"]:  # one that was there already keeps its history
+                self.store.remove_source(source["id"])
             raise UserError(errors[0] if errors else "TunesBack couldn't read that library.")
         self.settings.update({"setup_done": True})
         latest = max(readings, key=lambda r: r["date"])
@@ -322,7 +307,8 @@ class Api:
         readings = [r.reading for r in results if r.reading]
         info = self._source_json(source["id"])
         if not info["play_count"] and not readings:
-            self.store.remove_source(source["id"])
+            if source["new"]:  # one that was there already keeps its history
+                self.store.remove_source(source["id"])
             raise UserError("TunesBack found Rockbox, but nothing on it records your listening yet. Turn on "
                             "Settings → Playback Settings → Logging (Rockbox 4), or the database's “Gather "
                             "runtime data”, play some music, then try again.")
@@ -357,7 +343,14 @@ class Api:
         """Take a new reading of every library that changed (done at start-up)."""
         new, listens, problems = 0, 0, []
         for source in self.store.sources():
-            for result in self.store.refresh(source["id"]):
+            try:
+                results = self.store.refresh(source["id"])
+            except SourceRemoved:
+                continue
+            except Exception as e:  # one library's trouble mustn't keep the others from being read
+                log.exception("Reading %s failed", source["path"])
+                results = [ReadingResult("error", error=f"Something went wrong: {e}")]
+            for result in results:
                 if result.status == "new":
                     new += 1
                 elif result.status == "listens":
@@ -365,6 +358,37 @@ class Api:
                 elif result.status == "error":
                     problems.append({"source": source["path"], "error": result.error})
         return {"new": new, "listens": listens, "problems": problems}
+
+    # --- the drives the songs are on ---
+
+    def missing_drives(self) -> dict:
+        """The drives the libraries' songs are on that aren't connected, so their covers are missing."""
+        missing = [drive for source in self.store.sources() if source["mode"] in ("file", "folder")
+                   for drive in drives.missing(self.store.song_locations(source["id"]))]
+        return {"drives": [dataclasses.asdict(drive) for drive in dict.fromkeys(missing)]}
+
+    def connect_drive(self, drive: dict, user: Optional[str] = None, sign_in: bool = True) -> dict:
+        """Connect one of those drives, a step at a time: returns the `step` that's left to the user
+        (see connect.connect()). `sign_in`: open the share for them to sign in, when it's time to."""
+        drive = drives.Drive(**drive)
+        names = self.settings["share_users"]
+        user = (user or "").strip() or names.get(drive.host)
+        try:
+            step = None if drives.is_connected(drive) else connect.connect(drive, user, sign_in)
+        except connect.CantConnect as e:
+            raise UserError(str(e)) from e
+        connected = drives.is_connected(drive)
+        if connected:
+            if user:
+                self.settings.update({"share_users": {**names, drive.host: user}})
+            self._look_for_covers_again()
+        return {"connected": connected, "step": None if connected else step, "user": user or getpass.getuser()}
+
+    def _look_for_covers_again(self) -> None:
+        """Forget which songs had no cover, and draw the cards anew."""
+        self._thumbs.clear()
+        with self._lock:
+            self._report_version += 1
 
     # --- play sources ---
 
@@ -402,6 +426,8 @@ class Api:
         source = self.store.add_source(kind, "account", account["name"], "online")
         self.settings.update({"setup_done": True})
         result = self.sync_sources(source_id=source["id"], keep_stop=True)
+        if self.store.source(source["id"]) is None:
+            raise UserError(f"{account['name']} was removed before its import finished.")
         return {"source": self._source_json(source["id"]), "expected": account["plays"], **result}
 
     def import_history(self, path: str, kind: str = "spotify") -> dict:
@@ -422,9 +448,14 @@ class Api:
             source = existing
         else:
             source = self.store.add_source("spotify", "export", path, "local")
-        new = self.store.add_plays(source["id"], plays)
+        # Spotify's two kinds of download have the same listens: keep the Extended history's copy.
+        stored = [Play(r["name"], r["artist"], r["album"], r["played_at"], ms_played=r["ms_played"],
+                       skipped=bool(r["skipped"])) for r in self.store.plays([source["id"]])]
+        repeats = {(p.played_at, play_key(p)) for p in spotify.repeats([*stored, *plays])}
+        new = self.store.add_plays(source["id"], [p for p in plays if (p.played_at, play_key(p)) not in repeats])
+        new -= self.store.remove_plays(source["id"], repeats)
         self.settings.update({"setup_done": True})
-        return {"source": self._source_json(source["id"]), "plays": len(plays), "new": new}
+        return {"source": self._source_json(source["id"]), "plays": len(plays), "new": max(new, 0)}
 
     def sync_sources(self, source_id: Optional[int] = None, quiet: bool = False, keep_stop: bool = False) -> dict:
         """Fetch new listens from online accounts (one, or all of them). `quiet`: return
@@ -457,6 +488,9 @@ class Api:
                     new += found
                     self._record_sync(source["id"], found, None, stopped=True)
                     break
+                except SourceRemoved:
+                    log.info("%s was removed while it was syncing", name)
+                    continue
                 except (SourceError, UserError) as e:
                     error = str(e)
                     problems.append({"source": name, "error": error})
@@ -643,14 +677,18 @@ class Api:
         return catalog()
 
     def cards(self, deck: Optional[dict] = None, rank_by: Optional[str] = None) -> dict:
-        """The deck for the current recap. Passing `deck` saves it as the new design."""
+        """The deck for the current recap. Passing `deck` saves it as the new design.
+
+        `version` is part of the cards' addresses (the browser keeps images by address): it changes
+        when anything they show does.
+        """
         if deck is not None:
             self.settings.update({"cards": normalize(deck)})
         deck = normalize(self.settings["cards"])
         data, key = self._data_for_cards(rank_by)
         return {
             "deck": deck,
-            "version": f"{key[0]}-{key[1]}",
+            "version": "-".join(str(part) for part in key),
             "period": data.period,
             "cover_swatch": resolve_theme("cover", data).swatch,
             "cards": [{"type": c.type, "name": CARD_TYPES[c.type].name, "layout": c.layout,

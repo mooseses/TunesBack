@@ -8,7 +8,8 @@ Spotify sends two kinds of download (Account → Privacy → Download your data)
 - "Account data": the past year only, in StreamingHistory_music_*.json (or
   StreamingHistory0.json in older downloads), with `endTime` and `msPlayed`.
 
-Either can be imported as the .zip Spotify sends or as the extracted folder.
+Either can be imported as the .zip Spotify sends or as the extracted folder. With both, a listen
+counts once: see `repeats`.
 Podcasts, audiobooks and videos are left out. Like Spotify, a listen only
 counts as a play from 30 seconds on; shorter ones count as skips.
 """
@@ -18,9 +19,11 @@ import json
 import os
 import re
 import zipfile
+from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Iterator, Optional
+from typing import Iterable, Iterator, Optional
 
+from ..model import title_key
 from .plays import Play, SourceError
 
 MIN_PLAY_MS = 30_000
@@ -82,6 +85,35 @@ def _play(entry: dict) -> Optional[Play]:
     if ended is None or not isinstance(ms, int):
         return None
     return Play.make(name, artist, album, ended - ms // 1000, ms_played=ms, skipped=ms < MIN_PLAY_MS)
+
+
+def _ended(play: Play) -> int:
+    return play.played_at + (play.ms_played or 0) // 1000
+
+
+def repeats(plays: Iterable[Play]) -> list[Play]:
+    """The listens from an Account data download that are there from an Extended history too.
+
+    Account data has no album and cuts the end time to the minute, so the same listen looks like
+    another one a few seconds earlier. It is matched on its title, the minute it ended in and how
+    long it played, each with one listen of the Extended history: a song started twice within a
+    minute is still two listens. (Not on the artist: one has the song's, the other the album's.)
+    """
+    exact: dict[tuple[str, int], list[int]] = defaultdict(list)
+    rough = []
+    for play in set(plays):
+        if not play.album and _ended(play) % 60 == 0:
+            rough.append(play)
+        else:
+            exact[title_key(play.name), _ended(play) // 60].append(play.ms_played or 0)
+    found = []
+    for play in rough:
+        lengths = exact.get((title_key(play.name), _ended(play) // 60), [])
+        closest = min(lengths, key=lambda ms: abs(ms - (play.ms_played or 0)), default=None)
+        if closest is not None and abs(closest - (play.ms_played or 0)) <= 1000:
+            lengths.remove(closest)
+            found.append(play)
+    return found
 
 
 def read_export(path: str) -> list[Play]:
