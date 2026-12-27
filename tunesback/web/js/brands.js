@@ -1,7 +1,10 @@
-// The logos of the services TunesBack reads, drawn the way each service shows itself.
+// The logos of the apps and services TunesBack reads (or will), drawn the way each one shows itself.
 // Last.fm, Spotify, Apple Music, Plex, Jellyfin and foobar2000: Simple Icons (simpleicons.org), CC0.
 // ListenBrainz: MetaBrainz Foundation (github.com/metabrainz/design-system), CC BY-SA 4.0.
-// The marks belong to their owners; TunesBack uses them only to name the services.
+// The others are the projects' own pictures, in assets/brands: Rockbox (github.com/Rockbox/rockbox), GPL-2.0+;
+// Navidrome (github.com/navidrome/navidrome) and Strawberry (github.com/strawberrymusicplayer/strawberry), GPL-3.0;
+// MediaMonkey, from MediaMonkey Server (github.com/mediamonkeyserver/mms), GPL-2.0+; MusicBee (getmusicbee.com).
+// The marks belong to their owners; TunesBack uses them only to name the apps and services.
 
 const PATHS = {
   lastfm: "M10.584 17.21l-.88-2.392s-1.43 1.594-3.573 1.594c-1.897 0-3.244-1.649-3.244-4.288 0-3.382 1.704-4.591 3.381-4.591 2.42 0 3.189 1.567 3.849 3.574l.88 2.749c.88 2.666 2.529 4.81 7.285 4.81 3.409 0 5.718-1.044 5.718-3.793 0-2.227-1.265-3.381-3.63-3.931l-1.758-.385c-1.21-.275-1.567-.77-1.567-1.595 0-.934.742-1.484 1.952-1.484 1.32 0 2.034.495 2.144 1.677l2.749-.33c-.22-2.474-1.924-3.492-4.729-3.492-2.474 0-4.893.935-4.893 3.932 0 1.87.907 3.051 3.189 3.601l1.87.44c1.402.33 1.869.907 1.869 1.704 0 1.017-.99 1.43-2.86 1.43-2.776 0-3.93-1.457-4.59-3.464l-.907-2.75c-1.155-3.573-2.997-4.893-6.653-4.893C2.144 5.333 0 7.89 0 12.233c0 4.18 2.144 6.434 5.993 6.434 3.106 0 4.591-1.457 4.591-1.457z",
@@ -12,6 +15,11 @@ const PATHS = {
   applemusic: "M23.994 6.124a9.23 9.23 0 00-.24-2.19c-.317-1.31-1.062-2.31-2.18-3.043a5.022 5.022 0 00-1.877-.726 10.496 10.496 0 00-1.564-.15c-.04-.003-.083-.01-.124-.013H5.986c-.152.01-.303.017-.455.026-.747.043-1.49.123-2.193.4-1.336.53-2.3 1.452-2.865 2.78-.192.448-.292.925-.363 1.408-.056.392-.088.785-.1 1.18 0 .032-.007.062-.01.093v12.223c.01.14.017.283.027.424.05.815.154 1.624.497 2.373.65 1.42 1.738 2.353 3.234 2.801.42.127.856.187 1.293.228.555.053 1.11.06 1.667.06h11.03a12.5 12.5 0 001.57-.1c.822-.106 1.596-.35 2.295-.81a5.046 5.046 0 001.88-2.207c.186-.42.293-.87.37-1.324.113-.675.138-1.358.137-2.04-.002-3.8 0-7.595-.003-11.393zm-6.423 3.99v5.712c0 .417-.058.827-.244 1.206-.29.59-.76.962-1.388 1.14-.35.1-.706.157-1.07.173-.95.045-1.773-.6-1.943-1.536a1.88 1.88 0 011.038-2.022c.323-.16.67-.25 1.018-.324.378-.082.758-.153 1.134-.24.274-.063.457-.23.51-.516a.904.904 0 00.02-.193c0-1.815 0-3.63-.002-5.443a.725.725 0 00-.026-.185c-.04-.15-.15-.243-.304-.234-.16.01-.318.035-.475.066-.76.15-1.52.303-2.28.456l-2.325.47-1.374.278c-.016.003-.032.01-.048.013-.277.077-.377.203-.39.49-.002.042 0 .086 0 .13-.002 2.602 0 5.204-.003 7.805 0 .42-.047.836-.215 1.227-.278.64-.77 1.04-1.434 1.233-.35.1-.71.16-1.075.172-.96.036-1.755-.6-1.92-1.544-.14-.812.23-1.685 1.154-2.075.357-.15.73-.232 1.108-.31.287-.06.575-.116.86-.177.383-.083.583-.323.6-.714v-.15c0-2.96 0-5.922.002-8.882 0-.123.013-.25.042-.37.07-.285.273-.448.546-.518.255-.066.515-.112.774-.165.733-.15 1.466-.296 2.2-.444l2.27-.46c.67-.134 1.34-.27 2.01-.403.22-.043.442-.088.663-.106.31-.025.523.17.554.482.008.073.012.148.012.223.002 1.91.002 3.822 0 5.732z",
 };
 
+const TILE = '<rect width="24" height="24" rx="6" fill="#fff"/>';
+/** A picture from assets/brands, `size` of the 24 units wide, in the middle. */
+const picture = (file, size) =>
+  `<image href="/assets/brands/${file}" x="${12 - size / 2}" y="${12 - size / 2}" width="${size}" height="${size}"/>`;
+
 const SVG = {
   // A white note on Apple Music's red squircle.
   itunes: () => '<rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#fff"/><path fill="#FA243C" d="' + PATHS.applemusic + '"/>',
@@ -19,21 +27,22 @@ const SVG = {
   // Green on black, as Spotify shows its icon.
   spotify: () => '<circle cx="12" cy="12" r="11.2" fill="#000"/><path fill="#1ED760" d="' + PATHS.spotify + '"/>',
   plexamp: () => '<rect width="24" height="24" rx="6" fill="#1F1F1F"/><path fill="#EBAF00" transform="translate(4 4) scale(0.667)" d="' + PATHS.plex + '"/>',
-  jellyfin: () => '<rect width="24" height="24" rx="6" fill="#fff"/><path fill="#00A4DC" transform="translate(3.5 3.5) scale(0.708)" d="' + PATHS.jellyfin + '"/>',
-  foobar2000: () => '<rect width="24" height="24" rx="6" fill="#fff"/><path fill="#000" transform="translate(4 4) scale(0.667)" d="' + PATHS.foobar2000 + '"/>',
-  listenbrainz: () => '<rect width="24" height="24" rx="6" fill="#fff"/><g transform="translate(4.6 3.75) scale(0.55)">'
+  jellyfin: () => TILE + '<path fill="#00A4DC" transform="translate(3.5 3.5) scale(0.708)" d="' + PATHS.jellyfin + '"/>',
+  foobar2000: () => TILE + '<path fill="#000" transform="translate(4 4) scale(0.667)" d="' + PATHS.foobar2000 + '"/>',
+  listenbrainz: () => TILE + '<g transform="translate(4.6 3.75) scale(0.55)">'
     + '<polygon fill="#353070" points="13 1 1 8 1 22 13 29 13 1"/><polygon fill="#EB743B" points="14 1 26 8 26 22 14 29 14 1"/></g>',
+  rockbox: () => picture("rockbox.svg", 28.8), // without the margin around its yellow square
+  navidrome: () => picture("navidrome.png", 23),
+  musicbee: () => TILE + picture("musicbee.png", 20),
+  mediamonkey: () => TILE + picture("mediamonkey.png", 21),
+  strawberry: () => TILE + picture("strawberry.png", 19),
 };
 
-export const hasBrand = (kind) => kind in SVG;
-
-/** A service's logo, `size` pixels square (falls back to nothing for unknown kinds). */
+/** The logo of an app or service in sources/catalog.py, `size` pixels square. */
 export function brandIcon(kind, size = 40) {
   const span = document.createElement("span");
   span.className = `brand-icon brand-${kind}`;
   span.style.width = span.style.height = `${size}px`;
-  if (SVG[kind]) {
-    span.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" role="img" aria-hidden="true">${SVG[kind]()}</svg>`;
-  }
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" role="img" aria-hidden="true">${SVG[kind]()}</svg>`;
   return span;
 }

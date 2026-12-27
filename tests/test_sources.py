@@ -10,6 +10,7 @@ import pytest
 from tunesback.cards import selftest
 from tunesback.library import LibraryStore
 from tunesback.sources import http, spotify
+from tunesback.sources.catalog import CATALOG
 from tunesback.sources.lastfm import LastFm
 from tunesback.sources.listenbrainz import ListenBrainz
 from tunesback.sources.plays import SourceError, Stopped, sync_history
@@ -191,3 +192,8 @@ def test_the_self_test_notices_missing_certificates(monkeypatch, tmp_path):
     assert selftest.run(str(tmp_path / "cards.jpg")) == 0
     monkeypatch.setattr(http, "ssl_context", lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
     assert selftest.run(str(tmp_path / "cards.jpg")) == 1
+
+
+def test_the_apps_you_can_connect_come_first():
+    available = [app["available"] for app in CATALOG]
+    assert available == sorted(available, reverse=True) and True in available and False in available

@@ -14,6 +14,8 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 ### Changed
 
 - **Top songs and Most skipped** show three songs in Medium and Wide, and larger ones in Large. **Top albums** fills its Large tile with covers.
+- **The Services page shows every app you've connected**, iTunes, foobar2000 and Rockbox included, and says when one couldn't be read. *Connect more…* adds others.
+- **Set-up** shows the apps you can connect first, each app with its own logo. Adding another one later marks those you've connected already.
 
 ### Fixed
 

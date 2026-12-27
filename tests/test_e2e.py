@@ -302,15 +302,71 @@ def test_services_show_each_source_and_sync_again(page, app):
     _, info = app
     page.locator('.nav-item[data-view="services"]').click()
     cards = page.locator(".service-card")
-    sync_api.expect(cards).to_have_count(3)  # Last.fm and ListenBrainz accounts, the Spotify download
-    listens = sorted(count(c.locator(".service-stat", has_text="Listens").inner_text()) for c in cards.all())
+    sync_api.expect(cards).to_have_count(4)  # the iTunes library, Last.fm and ListenBrainz accounts, the Spotify download
+    listens = sorted(count(stat.inner_text()) for stat in page.locator(".service-stat", has_text="Listens").all())
     assert listens == sorted([info["plays"]["lastfm"], info["plays"]["listenbrainz"], info["plays"]["spotify"]])
+
+    itunes = cards.filter(has_text="iTunes library")
+    assert count(itunes.locator(".service-stat", has_text="Plays").inner_text()) > 0
+    path = itunes.locator(".service-name span")
+    assert path.evaluate("el => getComputedStyle(el).display") == "block"  # "…" ends a long path only in a block
+    library = Path(path.inner_text())
+    library.rename(library.with_suffix(".away"))
+    itunes.get_by_role("button", name="Read now").click()
+    sync_api.expect(itunes.locator(".status-pill")).to_have_text("Couldn't be read")
+    sync_api.expect(itunes.locator(".service-error")).to_be_visible()
+    library.with_suffix(".away").rename(library)
+    itunes.get_by_role("button", name="Read now").click()
+    sync_api.expect(itunes.locator(".status-pill")).to_have_text("Up to date")
+    sync_api.expect(itunes.locator(".service-error")).to_have_count(0)
+    itunes.get_by_role("button", name="Remove").click()
+    confirm = page.locator("dialog[open]")
+    sync_api.expect(confirm).to_contain_text("Your music and the file itself aren't touched")
+    confirm.get_by_role("button", name="Cancel").click()
 
     lastfm = cards.filter(has_text="Last.fm")
     lastfm.get_by_role("button", name="Sync now").click()
     sync_api.expect(lastfm.get_by_role("button", name="Sync now")).to_be_enabled()
     assert not lastfm.locator(".service-error").count()
     assert count(lastfm.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["lastfm"]
+    assert not page.problems, page.problems
+
+
+# What an app's logo is drawn from: shapes, or a picture that has to be there.
+LOGOS = """tiles => Promise.all(tiles.map(async tile => {
+  const svg = tile.querySelector(".brand-icon svg");
+  const pictures = [...svg?.querySelectorAll("image") ?? []].map(i => i.getAttribute("href"));
+  const loaded = await Promise.all(pictures.map(src => new Promise(done => {
+    const img = new Image();
+    img.onload = () => done(img.naturalWidth > 0);
+    img.onerror = () => done(false);
+    img.src = src;
+  })));
+  return [tile.querySelector("b").textContent, !!svg?.querySelector("path, polygon, image") && loaded.every(Boolean)];
+}))"""
+
+
+def test_connect_more_apps_from_services(page):
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="services"]').click()
+    page.get_by_role("button", name="Connect more…").click()
+    tiles = page.locator(".oobe-tile")
+    expect(tiles).to_have_count(12)
+    page.shot("07-connect-more")
+
+    assert [name for name, logo in tiles.evaluate_all(LOGOS) if not logo] == []
+    soon = [t.is_disabled() for t in tiles.all()]
+    assert soon == [False] * 6 + [True] * 6  # the ones you can connect are at the top
+
+    # Nothing is picked for you, and you can see what's connected already.
+    expect(page.locator(".oobe-tile.picked")).to_have_count(0)
+    connected = [t.locator("b").inner_text() for t in tiles.filter(has_text="Connected").all()]
+    assert connected == ["iTunes / Apple Music", "Last.fm", "ListenBrainz", "Spotify"]
+
+    # It isn't a first run: no welcome to go back to.
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#onboarding")).to_be_hidden()
+    expect(page.locator(".service-card")).to_have_count(4)
     assert not page.problems, page.problems
 
 
@@ -370,7 +426,6 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     expect = sync_api.expect
     page.locator('.nav-item[data-view="setup"]').click()
     page.get_by_role("button", name="Add source").click()
-    page.locator(".oobe-tile", has_text="iTunes").click()  # picked already: not this time
     for name in ("foobar2000", "Rockbox"):
         page.locator(".oobe-tile", has_text=name).click()
     page.get_by_role("button", name="Continue").click()
@@ -401,6 +456,15 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     page.wait_for_load_state("networkidle")
     expect(rows.filter(has_text="Rockbox")).to_be_visible()
     page.shot("10-library")
+
+    page.locator('.nav-item[data-view="services"]').click()
+    cards = page.locator(".service-card")
+    expect(cards).to_have_count(6)
+    rockbox = cards.filter(has_text="Rockbox · ipodvideo")
+    assert count(rockbox.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["rockbox"]
+    foobar = cards.filter(has_text="foobar2000 statistics")
+    assert count(foobar.locator(".service-stat", has_text="Plays").inner_text()) == info["plays"]["foobar2000"]
+    page.shot("11-services")
     assert not page.problems, page.problems
 
 
@@ -470,9 +534,14 @@ def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
         expect(notice).to_be_hidden()
 
         # Adding an account doesn't bring it up again: only a library has songs on a drive.
-        page.locator(".service-option", has_text="Last.fm").click()
+        page.get_by_role("button", name="Connect more…").click()
+        setup = page.locator("#onboarding")
+        setup.locator(".oobe-tile", has_text="Last.fm").click()
+        setup.get_by_role("button", name="Continue").click()
         page.locator("#oobe-lastfm-user").fill(USER)
-        page.locator("#onboarding").get_by_role("button", name="Connect").click()
-        page.locator("#onboarding").get_by_role("button", name="Done").click()
-        expect(page.locator("#onboarding")).to_be_hidden()
+        setup.get_by_role("button", name="Connect").click()
+        setup.get_by_role("button", name="Continue").click()
+        expect(setup.locator(".oobe-title")).to_have_text("You're all set")
+        setup.get_by_role("button", name="See my stats").click()
+        expect(setup).to_be_hidden()
         assert not page.problems, page.problems

@@ -29,6 +29,7 @@ export const state = {
   settings: {},
   sources: [],
   readings: [],
+  readProblems: new Map(), // a library's path -> why it couldn't be read last time
   openSetup: (options) => openSetup(options),
   mode: "compare",
   startId: null,
@@ -356,7 +357,7 @@ export function runCommand(id) {
       else toast("Importing exports needs the desktop app");
       break;
     case "refresh":
-      setup.refresh().then(() => { if (state.view === "setup") render(); });
+      setup.refresh().then(() => { if (["setup", "services"].includes(state.view)) render(); });
       break;
     case "generate":
       if (setup.canGenerate()) runAnalysis();

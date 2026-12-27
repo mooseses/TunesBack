@@ -33,7 +33,7 @@ Homepage = "https://github.com/mooseses/TunesBack"
 include = ["tunesback*"]
 
 [tool.setuptools.package-data]
-tunesback = ["assets/*", "assets/fonts/*", "web/*", "web/js/*", "web/js/views/*"]
+tunesback = ["assets/*", "assets/fonts/*", "assets/brands/*", "web/*", "web/js/*", "web/js/views/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
