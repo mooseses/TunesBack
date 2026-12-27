@@ -4,7 +4,7 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 ## 2.0.0b3
 
-**TunesBack 2.0 Beta 3.** (In progress.)
+**TunesBack 2.0 Beta 3.** Linux downloads that work beyond Ubuntu, help when the drive your songs are on isn't connected, and a Services page for every app. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
 
 ### New
 
