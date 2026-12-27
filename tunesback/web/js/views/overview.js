@@ -150,13 +150,15 @@ const sizeWatch = new ResizeObserver(([entry]) => {
 
 // ---------- smooth changes ----------
 
+const tileGrid = () => document.querySelector("#content .widgets");
+
 function rects(grid) {
   return new Map([...grid.children].map((c) => [c.dataset.id, c.getBoundingClientRect()]));
 }
 
 /** Remember where widgets are, so the next redraw slides them to their new places. */
 export function animateNext() {
-  const grid = document.querySelector(".widgets");
+  const grid = tileGrid();
   flipFrom = grid ? rects(grid) : null;
 }
 
@@ -187,7 +189,7 @@ function playFlip(grid, from = flipFrom) {
 
 /** Apply a layout change in place: reorder, resize, then slide everything into place. */
 function change(next, message) {
-  const grid = document.querySelector(".widgets");
+  const grid = tileGrid();
   const before = grid ? rects(grid) : null;
   save(next);
   if (!grid) return renderApp();
@@ -353,7 +355,8 @@ function startDrag(event, card) {
   const ghost = card.cloneNode(true);
   ghost.classList.add("w-ghost");
   Object.assign(ghost.style, { left: `${start.left}px`, top: `${start.top}px`, width: `${start.width}px`, height: `${start.height}px` });
-  document.body.append(ghost);
+  const lifted = h("div.widgets.editing.lifted", { "aria-hidden": "true" }, ghost);
+  document.body.append(lifted);
   card.classList.add("w-placeholder");
   document.body.classList.add("dragging-widget");
 
@@ -408,7 +411,7 @@ function startDrag(event, card) {
     window.removeEventListener("pointercancel", end);
     document.body.classList.remove("dragging-widget");
     const to = card.getBoundingClientRect();
-    const finish = () => { ghost.remove(); card.classList.remove("w-placeholder"); };
+    const finish = () => { lifted.remove(); card.classList.remove("w-placeholder"); };
     if (reducedMotion()) return finish();
     ghost.style.transition = "transform 180ms cubic-bezier(0.2, 0.7, 0.3, 1)";
     ghost.style.transform = `translate(${to.left - start.left}px, ${to.top - start.top}px)`;

@@ -171,6 +171,81 @@ def test_overview_counts_each_listen_once(page, app):
     assert not page.problems, page.problems
 
 
+# What a tile looks like: its size, and where everything you can see in it is, without the editing
+# toolbar and the icon that shows until a cover has loaded.
+SHAPE = """(tile) => {
+  const box = tile.getBoundingClientRect();
+  const place = (r, from) => [r.left - from.left, r.top - from.top, r.width, r.height].map((v) => v.toFixed(1)).join(" ");
+  return [place(box, box), ...[...tile.querySelectorAll("*")]
+    .filter((e) => !e.closest(".widget-edit, .art > *") && e.getClientRects().length)
+    .map((e) => `${e.tagName}.${e.classList[0] ?? ""}: ${place(e.getBoundingClientRect(), box)}`)];
+}"""
+
+
+@pytest.mark.parametrize("size", ["M", "L", "XL"])
+def test_tiles_look_the_same_while_editing(page, size):
+    page.locator('.nav-item[data-view="overview"]').click()
+    before = page.evaluate("""async (size) => {
+      const [{ state, render }, { WIDGETS, shows }] = [await import("/js/app.js"), await import("/js/views/widgets.js")];
+      const before = state.settings.overview_tiles;
+      state.settings.overview_tiles = Object.keys(WIDGETS).filter((id) => shows(id, state.report) && WIDGETS[id].sizes.includes(size))
+        .map((id) => ({ id, size }));
+      render();
+      return before;
+    }""", size)
+
+    def tiles():
+        page.wait_for_function("""document.getAnimations().every(
+          (a) => a.playState !== "running" || a.effect.getTiming().iterations === Infinity)""")
+        return page.evaluate(f"""() => {{
+          const grid = document.querySelector("#content .widgets").getBoundingClientRect();
+          return Object.fromEntries([...document.querySelectorAll("#content .widgets > .w")].map((tile) => {{
+            const box = tile.getBoundingClientRect();
+            return [tile.dataset.id, [`at ${{box.left - grid.left}} ${{box.top - grid.top}}`, ...({SHAPE})(tile)]];
+          }}));
+        }}""")
+
+    normal = tiles()
+    assert len(normal) > 5
+    page.get_by_role("button", name="Customize").click()
+    editing = tiles()
+    page.shot(f"05-editing-{size}")
+    pressed = {}
+    for tile in normal:
+        card = page.locator(f'#content .w[data-id="{tile}"]')
+        card.evaluate("(card) => card.scrollIntoView({ block: 'center' })")
+        box = card.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        pressed[tile] = page.locator(".w-ghost").evaluate(SHAPE)
+        page.mouse.up()
+        sync_api.expect(page.locator(".w-ghost")).to_have_count(0)
+    page.get_by_role("button", name="Done").click()
+    page.evaluate("""async (before) => {
+      const { state, render } = await import("/js/app.js");
+      state.settings.overview_tiles = before;
+      render();
+    }""", before)
+
+    assert [tile for tile in normal if editing[tile] != normal[tile]] == [], "different in edit mode"
+    assert [tile for tile in normal if pressed[tile] != normal[tile][1:]] == [], "different while pressed"
+    assert not page.problems, page.problems
+
+
+def test_widget_previews_show_one_text(page):
+    page.locator('.nav-item[data-view="overview"]').click()
+    page.get_by_role("button", name="Customize").click()
+    page.locator('#content .w[data-id="age"]').get_by_role("button", name="Remove").click()
+    page.get_by_role("button", name="Add widget").first.click()
+    drawer = page.get_by_role("dialog", name="Add widgets")
+    sync_api.expect(drawer.locator(".widget-preview .long").first).to_be_visible()
+    sync_api.expect(drawer.locator(".widget-preview .short:visible")).to_have_count(0)
+    drawer.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Undo").first.click()
+    page.get_by_role("button", name="Done").click()
+    assert not page.problems, page.problems
+
+
 def test_every_page(page):
     for view, ready in [("charts", ".rows > *"), ("age", "h1, h2"), ("services", ".service-card")]:
         page.locator(f'.nav-item[data-view="{view}"]').click()

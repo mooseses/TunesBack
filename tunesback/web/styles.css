@@ -991,7 +991,7 @@ body[data-platform="windows"] .nav-item.active::before {
 .widgets > .invite p { font-size: 13px; }
 .widgets > .invite[data-size="L"] p { display: none; }
 .widgets > .invite .invite-icon { display: none; }
-.widgets .short, .widgets .m-note { display: none; }
+:is(.widgets, .widget-preview) :is(.short, .m-note) { display: none; }
 .widgets > .w .age-line { font-weight: 700; font-size: 17px; }
 .widgets > .w .age-question { margin: 0 0 4px; font-weight: 600; }
 /* ----- Medium tiles (152 px square): each widget keeps the one thing it's about ----- */
@@ -1076,10 +1076,10 @@ body[data-platform="windows"] .nav-item.active::before {
 /* The invitation: what it's for and a button */
 .widgets > .invite[data-size="M"] .card-title { white-space: normal; font-size: 14px; line-height: 1.25; }
 .widgets > .invite[data-size="M"] p { display: none; }
-/* Editing: the toolbar sits on the tile's top edge, mostly above it */
+/* Editing: the grid stays as it is, so tiles look the way they will. The toolbar sits on the
+   tile's top edge, over the gap and the empty edges of the tiles on either side of it. */
 .widgets.editing > .w { overflow: visible; }
-.widgets.editing > .w > .widget-edit { top: -22px; right: 10px; }
-.widgets.editing { row-gap: 26px; } /* room for each widget's toolbar on its top edge */
+.widgets.editing > .w > .widget-edit { top: -20px; right: 10px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .mini-rows { display: flex; flex-direction: column; gap: 8px; }
 .mini-row { display: grid; grid-template-columns: 22px 42px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 14px; }
@@ -1121,7 +1121,9 @@ body[data-platform="windows"] .nav-item.active::before {
 .w-unavailable { background: transparent; border-style: dashed; box-shadow: none; }
 .w-unavailable .card-title { color: var(--muted); }
 .widgets.editing > .w.w-placeholder { opacity: 0.25; }
-.w-ghost { position: fixed; z-index: 60; margin: 0; pointer-events: none; opacity: 0.96; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.32); outline: 2px solid var(--accent) !important; }
+/* The tile being dragged, in a grid of its own above the page (its layout comes from .widgets) */
+.widgets.lifted { display: contents; }
+.widgets.lifted > .w-ghost { position: fixed; z-index: 60; margin: 0; pointer-events: none; opacity: 0.96; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.32); outline: 2px solid var(--accent); }
 .dragging-widget, .dragging-widget * { cursor: grabbing !important; }
 .w-new { animation: w-flash 1.4s ease-out; }
 @keyframes w-flash { 0%, 40% { box-shadow: 0 0 0 4px var(--accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
