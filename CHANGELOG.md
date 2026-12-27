@@ -20,6 +20,8 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 - **Your history stays when adding a library again goes wrong.** Choosing a library, export or player you already had while its file was damaged or empty removed it with everything read from it.
 - **Spotify's two downloads no longer count twice.** Importing both the Account data and the Extended streaming history doubled the listens they share. Import either one again to clean up.
 - **Rockbox:** listens aren't added again after your computer's time zone changes, and turning on logging no longer hides the plays counted before it.
+- Tiles on the Overview look the same while you customize it. They used to get taller, and to change their layout when you pressed them.
+- The previews in *Add widgets* show their covers, and no longer show some words twice.
 - Links, the logs folder and *Restart now* work in the Linux downloads: other programs were started with TunesBack's own libraries, and the AppImage couldn't start itself again.
 - Settings saved at the same moment no longer damage the settings file. If it's damaged anyway, it's kept as `settings.damaged.json`, and TunesBack starts with fresh settings instead of not at all.
 - A library file caught half-written no longer stops the other libraries from being read, and a download cut off half-way is tried again. A cover cut off half-way no longer takes the others down with it.

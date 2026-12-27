@@ -10,6 +10,7 @@
 // add from the panel, or reset. The order and sizes are saved in settings.
 
 import { reducedMotion, render as renderApp, saveSettings, saveSettingsNow, state } from "../app.js";
+import { requestArtwork } from "../api.js";
 import { h, icon, toast } from "../util.js";
 import { DEFAULT_LAYOUT, shows, SIZE_LABELS, SIZE_NAMES, TILES, WIDGETS } from "./widgets.js";
 
@@ -456,6 +457,7 @@ function openDrawer() {
           h("button.btn.btn-small", { onclick: () => add(id) }, icon("plus"), "Add"));
       }) : h("p.muted", "Every widget is already on your Overview.")));
   document.body.append(drawer);
+  for (const cover of drawer.querySelectorAll(".art[data-location]")) requestArtwork(cover.dataset.location, cover); // only the page loads covers on its own
   requestAnimationFrame(() => drawer?.classList.add("open"));
   drawer.querySelector("button")?.focus();
 }

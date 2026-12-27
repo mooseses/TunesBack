@@ -246,6 +246,16 @@ def test_widget_previews_show_one_text(page):
     assert not page.problems, page.problems
 
 
+def test_widget_previews_show_covers(page, browser):
+    fresh = open_page(browser, page.url)  # hasn't loaded any covers, and the standard layout has no Top albums
+    fresh.get_by_role("button", name="Customize").click()
+    fresh.get_by_role("button", name="Add widget").first.click()
+    drawer = fresh.get_by_role("dialog", name="Add widgets")
+    sync_api.expect(drawer.locator(".widget-preview .cover .art.loaded").first).to_be_visible()
+    assert not fresh.problems, fresh.problems
+    fresh.context.close()
+
+
 def test_every_page(page):
     for view, ready in [("charts", ".rows > *"), ("age", "h1, h2"), ("services", ".service-card")]:
         page.locator(f'.nav-item[data-view="{view}"]').click()
