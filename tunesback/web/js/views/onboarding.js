@@ -141,7 +141,7 @@ function welcome() {
   return h("div.oobe-center",
     h("img.oobe-logo", { src: "/assets/icon.png", alt: "" }),
     h("h1.oobe-title", "Welcome to TunesBack"),
-    h("p.oobe-lead", "Your year in music, from the apps you already use."),
+    h("p.oobe-lead", "The replay statistics for the rest of us."),
     h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go("apps") },
       "Get started", icon("arrow")),
     h("div.oobe-privacy",
