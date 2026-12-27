@@ -3,7 +3,7 @@
 
 # TunesBack
 
-**Your year in music, from the apps you already use.**
+**The replay statistics for the rest of us.**
 
 A Wrapped-style recap for iTunes and Apple Music libraries, foobar2000, Rockbox players, Last.fm,
 ListenBrainz and Spotify, worked out entirely on your computer.
