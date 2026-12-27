@@ -5,12 +5,15 @@
 // steps: iTunes looks for the library on this computer or a network drive,
 // Last.fm and ListenBrainz ask for a user name, Spotify for its download,
 // foobar2000 for its exported statistics, Rockbox for the player's drive.
+// If the songs of a library you added are on a drive that isn't connected, a
+// last step helps you connect it.
 
 import { openPrivacy, serviceNote } from "../about.js";
 import { brandIcon, hasBrand } from "../brands.js";
 import { call } from "../api.js";
 import { state } from "../app.js";
 import { h, icon, number, relativeTime, shortDate } from "../util.js";
+import { connectDrive, missingDrives } from "./drives.js";
 
 const STEPS_FOR = {
   itunes: ["location", "find", "history"],
@@ -39,7 +42,7 @@ export function openOnboarding({ start = "welcome", finish, cancellable = false,
   flow = {
     step: start, apps: new Set(["itunes"]), queue: [], location: "local", root: "", catalog: [], lastfmKey: true,
     lastfmKeyUrl: "", search: "idle", candidates: [], selected: null, reading: null, error: null, imported: null,
-    accounts: {}, added: [], cancellable, only,
+    accounts: {}, added: [], cancellable, only, drives: null, driveView: null,
   };
   if (only) {
     flow.apps = new Set([only]);
@@ -75,7 +78,8 @@ function cancel() {
 
 const order = () => (flow.only ? [...flow.queue, "done"] : ["welcome", "apps", ...flow.queue, "done"]);
 
-function go(step) {
+async function go(step) {
+  if (step === "done" && await drivesToConnect()) step = "drive";
   if (step === "done" && flow.only) {
     close();
     onFinish?.();
@@ -84,8 +88,36 @@ function go(step) {
   const steps = order();
   const forward = steps.indexOf(step) >= steps.indexOf(flow.step);
   flow.step = step;
+  if (step === "drive") connectNextDrive();
   show(forward ? "forward" : "back");
   if (step === "find" && flow.search === "idle") search();
+}
+
+/** Once, when the libraries are in: are their songs there? If not, connecting the drive is one more step. */
+async function drivesToConnect() {
+  if (flow.drives) return flow.drives.length > 0;
+  const addedLibrary = flow.reading || flow.accounts.foobar2000?.result;
+  if (!addedLibrary) return false;
+  const giveUp = new Promise((resolve) => setTimeout(resolve, 8000, [])); // a drive that has stopped answering
+  flow.drives = await Promise.race([missingDrives(), giveUp]);
+  if (flow.drives.length && !flow.queue.includes("drive")) flow.queue = [...flow.queue, "drive"];
+  return flow.drives.length > 0;
+}
+
+function connectNextDrive() {
+  const [drive] = flow.drives;
+  const current = () => flow.step === "drive" && flow.drives[0] === drive;
+  connectDrive(drive, (view) => {
+    if (!current()) return;
+    flow.driveView = view;
+    show("none");
+  }, () => current() && nextDrive());
+}
+
+function nextDrive() {
+  flow.drives.shift();
+  if (flow.drives.length) connectNextDrive();
+  else go("done");
 }
 
 /** The step after (or before) this one, in the order the picked apps set up. */
@@ -94,7 +126,7 @@ const previous = () => order()[order().indexOf(flow.step) - 1] ?? "apps";
 
 function show(direction = "forward") {
   const body = { welcome, apps, location, find, history, lastfm: () => account("lastfm"),
-    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, done }[flow.step]();
+    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, drive, done }[flow.step]();
   const page = h(`div.oobe-step.enter-${direction}`, body);
   const dots = flow.only ? flow.queue : ["apps", ...flow.queue];
   const progress = dots.length > 1 && dots.includes(flow.step) && h("div.oobe-progress", { "aria-label": `Step ${dots.indexOf(flow.step) + 1} of ${dots.length}` },
@@ -163,6 +195,7 @@ function apps() {
     onclick: () => {
       // Set up the picked apps in catalogue order.
       flow.queue = catalog.filter((s) => flow.apps.has(s.id)).flatMap((s) => STEPS_FOR[s.id] || []);
+      flow.drives = null;
       go(flow.queue[0] || "done");
     },
   }, "Continue");
@@ -366,6 +399,19 @@ function history() {
       ? result.error
       : `Added ${result.imported} reading${result.imported === 1 ? "" : "s"}${result.skipped ? ` (${result.skipped} already there)` : ""}.`),
     footer(h("span"), h("button.btn.btn-primary", { onclick: () => go(next()) }, result && !result.error ? "Continue" : "Skip for now")),
+  ];
+}
+
+// ---------- the drive the songs are on ----------
+
+function drive() {
+  const { title, body, action, busy, run } = flow.driveView;
+  return [
+    h("h2.oobe-heading", title),
+    h("div.oobe-drive", body),
+    footer(
+      h("button.btn.btn-ghost", { onclick: nextDrive }, "Skip for now"),
+      h("button.btn.btn-primary", { disabled: busy, onclick: run }, busy ? "One moment…" : action)),
   ];
 }
 

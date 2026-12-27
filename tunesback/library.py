@@ -10,8 +10,8 @@ Sources come in two kinds:
 - Play sources (Last.fm, ListenBrainz, a Spotify data export) log every
   listen with a timestamp. Those are kept as *plays*, one row per listen, so
   any date range can be counted directly.
-- A Rockbox player ("device") can be either: its logs become plays, and its
-  database's play counts become readings, each time it's connected.
+- A Rockbox player ("device") can be either, or both: its logs become plays,
+  and its database's play counts become readings, each time it's connected.
 """
 from __future__ import annotations
 
@@ -27,10 +27,10 @@ from typing import Iterable, Optional
 
 from .model import Snapshot, Track, normalize_key
 from .sources import foobar2000, itunes_xml, rockbox
-from .sources.plays import Play
+from .sources.plays import Play, SourceRemoved
 
 # Bumped whenever the schema changes; LibraryStore migrates older files on open.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 FORMATS = {"itunes": itunes_xml, "foobar2000": foobar2000}
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);  -- "last_source_id"
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,            -- "itunes", "foobar2000", "rockbox", "lastfm", "listenbrainz", "spotify"
@@ -86,16 +87,17 @@ CREATE TABLE IF NOT EXISTS plays (
     played_at INTEGER NOT NULL,    -- when the listen started, Unix time (UTC)
     ms_played INTEGER,             -- how long, when the source says
     skipped INTEGER NOT NULL DEFAULT 0,
+    clock INTEGER,                 -- when, by a player's own clock (see Play.clock)
     UNIQUE (source_id, played_at, track_id)
 );
 CREATE INDEX IF NOT EXISTS plays_by_time ON plays (source_id, played_at);
 CREATE INDEX IF NOT EXISTS plays_by_track ON plays (track_id, played_at);
 """
 
-# Steps from each older schema version to the next.
+# Steps from each older schema version to the next: columns to add, as (table, column, type).
 _MIGRATIONS = {
-    1: ["ALTER TABLE sources ADD COLUMN options TEXT NOT NULL DEFAULT '{}'",
-        "ALTER TABLE tracks ADD COLUMN art_url TEXT"],
+    1: [("sources", "options", "TEXT NOT NULL DEFAULT '{}'"), ("tracks", "art_url", "TEXT")],
+    2: [("plays", "clock", "INTEGER")],
 }
 
 
@@ -151,8 +153,12 @@ class LibraryStore:
             return  # a new file: the schema below creates everything
         version = version or 1  # files from before versioning
         while version < SCHEMA_VERSION:
-            for statement in _MIGRATIONS.get(version, []):
-                self._db.execute(statement)
+            for table, column, kind in _MIGRATIONS.get(version, []):
+                # A table can be missing (the schema below creates it whole), and the column can be there
+                # already: an older TunesBack that opens a newer file writes its own version number on it.
+                columns = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
+                if columns and column not in columns:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             version += 1
 
     def close(self) -> None:
@@ -161,12 +167,26 @@ class LibraryStore:
     # --- sources ---
 
     def add_source(self, kind: str, mode: str, path: str, location: str) -> dict:
+        """Remember a source, or find it when it's there already ("new" says which)."""
+        find = "SELECT * FROM sources WHERE kind = ? AND path = ?"
         with self._lock, self._db:
+            row = self._db.execute(find, (kind, path)).fetchone()
+            if row is not None:
+                return {**row, "new": False}
+            # An id is never used twice: a sync still running for a source that was removed must not
+            # take another one for it.
+            used = self._db.execute("SELECT MAX(id) FROM sources UNION SELECT value FROM meta WHERE key = 'last_source_id'")
+            source_id = max((r[0] or 0 for r in used), default=0) + 1
+            self._db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_source_id', ?)", (source_id,))
             self._db.execute(
-                "INSERT OR IGNORE INTO sources (kind, mode, path, location, added_at) VALUES (?, ?, ?, ?, ?)",
-                (kind, mode, path, location, _now()))
-            row = self._db.execute("SELECT * FROM sources WHERE kind = ? AND path = ?", (kind, path)).fetchone()
-        return dict(row)
+                "INSERT INTO sources (id, kind, mode, path, location, added_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (source_id, kind, mode, path, location, _now()))
+            return {**self._db.execute(find, (kind, path)).fetchone(), "new": True}
+
+    def _must_exist(self, source_id: int) -> None:
+        """For writes (inside their transaction): SourceRemoved when the source is gone."""
+        if self._db.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone() is None:
+            raise SourceRemoved(source_id)
 
     def sources(self) -> list[dict]:
         with self._lock:
@@ -282,7 +302,7 @@ class LibraryStore:
             log.info("%s isn't connected", source["path"])
             return []
         reading = rockbox.read_device(root)
-        results = [ReadingResult("listens", plays=self.add_plays(source_id, reading.plays, one_per_second=True))]
+        results = [ReadingResult("listens", plays=self.add_plays(source_id, reading.plays))]
         if reading.snapshot is not None:
             snapshot = reading.snapshot
             results.append(self._take_reading(source_id, snapshot.path, "automatic", lambda: snapshot))
@@ -307,6 +327,7 @@ class LibraryStore:
 
     def _store(self, source_id: int, snapshot: Snapshot, origin: str, path: str, st: os.stat_result) -> int:
         with self._lock, self._db:
+            self._must_exist(source_id)
             cursor = self._db.execute(
                 """INSERT INTO readings (source_id, date, taken_at, origin, file_path, file_mtime, file_size,
                                          track_count, total_plays) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -357,28 +378,16 @@ class LibraryStore:
 
     # --- plays ---
 
-    def add_plays(self, source_id: int, plays: Iterable[Play], one_per_second: bool = False) -> int:
+    def add_plays(self, source_id: int, plays: Iterable[Play]) -> int:
         """Store listens; ones already stored are skipped. Returns how many were new.
-
-        `one_per_second`: a listen at the same second as one already stored is the same listen,
-        whatever track it names (a player's logs, read again after its tags were filled in
-        differently: one player can't start two tracks in the same second).
-        """
+        Raises SourceRemoved when the source isn't there anymore."""
         plays = list(plays)
-        if one_per_second and plays:
-            with self._lock:
-                taken = {r[0] for r in self._db.execute(
-                    "SELECT played_at FROM plays WHERE source_id = ? AND played_at BETWEEN ? AND ?",
-                    (source_id, min(p.played_at for p in plays), max(p.played_at for p in plays)))}
-            unique = []
-            for play in plays:
-                if play.played_at not in taken:
-                    taken.add(play.played_at)
-                    unique.append(play)
-            plays = unique
         if not plays:
             return 0
         with self._lock, self._db:
+            self._must_exist(source_id)
+            if any(p.clock is not None for p in plays):
+                plays = self._not_logged_yet(source_id, plays)
             tracks: dict[str, Play] = {}
             for play in plays:  # each track's newest listen in the batch
                 key = _play_key(play)
@@ -404,9 +413,36 @@ class LibraryStore:
             ids = dict(self._db.execute("SELECT key, id FROM tracks WHERE source_id = ?", (source_id,)).fetchall())
             before = self._db.total_changes
             self._db.executemany(
-                "INSERT OR IGNORE INTO plays (source_id, track_id, played_at, ms_played, skipped) VALUES (?, ?, ?, ?, ?)",
-                [(source_id, ids[_play_key(p)], p.played_at, p.ms_played, int(p.skipped)) for p in plays])
+                """INSERT OR IGNORE INTO plays (source_id, track_id, played_at, ms_played, skipped, clock)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                [(source_id, ids[_play_key(p)], p.played_at, p.ms_played, int(p.skipped), p.clock) for p in plays])
             return self._db.total_changes - before
+
+    def _not_logged_yet(self, source_id: int, plays: list[Play]) -> list[Play]:
+        """Leave out the lines of a player's logs that were read before.
+
+        What the player's own clock said is what tells: the same line can come back with other tags
+        (filled in differently since), or as another time (this computer's time zone changed since),
+        and one player can't log two tracks in the same second.
+        """
+        clocks, no_clock = set(), set()  # Beta 2 didn't keep the clock's time
+        for at, clock in self._db.execute("SELECT played_at, clock FROM plays WHERE source_id = ?", (source_id,)):
+            if clock is None:
+                no_clock.add(at)
+            else:
+                clocks.add(clock)
+        new, seen_again = [], []
+        for play in plays:
+            if play.clock in clocks:
+                continue
+            clocks.add(play.clock)
+            if play.played_at in no_clock:
+                seen_again.append((play.clock, source_id, play.played_at))
+            else:
+                new.append(play)
+        self._db.executemany("UPDATE plays SET clock = ? WHERE source_id = ? AND played_at = ? AND clock IS NULL",
+                             seen_again)
+        return new
 
     def plays(self, source_ids: Iterable[int], start: Optional[int] = None, end: Optional[int] = None) -> list[sqlite3.Row]:
         """Listens from these sources with start <= played_at < end, oldest first, with track details."""
@@ -472,6 +508,14 @@ class LibraryStore:
                 SELECT t.name, t.artist, MIN(p.played_at) AS first
                 FROM plays p JOIN tracks t ON t.id = p.track_id
                 WHERE p.source_id IN ({marks}) AND p.skipped = 0 GROUP BY t.id""", ids).fetchall()
+
+    def song_locations(self, source_id: int) -> list[Optional[str]]:
+        """Where the songs in a source's latest reading are."""
+        with self._lock:
+            return [row["location"] for row in self._db.execute("""
+                SELECT t.location FROM counts c JOIN tracks t ON t.id = c.track_id
+                WHERE c.reading_id = (SELECT id FROM readings WHERE source_id = ? ORDER BY date DESC, id DESC LIMIT 1)""",
+                (source_id,))]
 
     def library_tracks(self) -> list[sqlite3.Row]:
         """Every track of every counter source, newest details first: used to fill in what

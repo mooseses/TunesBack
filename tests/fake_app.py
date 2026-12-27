@@ -3,6 +3,7 @@ Spotify without an account, and without touching your own settings or library.
 
     python -m tests.fake_app             # in your browser
     python -m tests.fake_app --window    # in the desktop window
+    python -m tests.fake_app --nas       # with an iTunes library whose songs are on a NAS that isn't connected
     python -m tests.fake_app --home DIR --port 8790 --no-open   # how the end-to-end test runs it
 
 Set-up then finds the test iTunes library and a Rockbox player on its own, and accepts:
@@ -22,7 +23,11 @@ import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from PIL import Image
+
+from .conftest import track, write_library
 from .fakes import LASTFM_KEY, TEST_LIBRARY, fake_lastfm, fake_listenbrainz, listening, write_spotify_export
 from .players import RockboxPlayer, Song, Statistic, touch, write_foobar_export, write_mp3
 
@@ -108,9 +113,47 @@ def prepare_foobar(home: Path) -> tuple[Path, int]:
     return export, sum(s.count for s in stats)
 
 
+def put_songs_on_a_nas(home: Path, library: Path) -> Path:
+    """Replace the library with one whose songs are on a NAS, and stand in for KDE and the NAS:
+    signing in as USER works. Returns the table of mounted drives; empty it to disconnect."""
+    from tunesback.app import connect
+    from tunesback.art import locations
+
+    share = home / "NAS" / "My Music"
+    songs = []
+    for i in range(1, 13):
+        folder = share / "Music" / f"Album {i}"
+        folder.mkdir(parents=True)
+        (folder / "song.m4a").touch()
+        Image.new("RGB", (300, 300), f"hsl({i * 30}, 60%, 50%)").save(folder / "cover.jpg")
+        songs.append(track(i, f"Song {i}", f"Artist {i}", f"Album {i}", plays=60 - i,
+                           Location=f"file://localhost//HomeNAS/My%20Music/Music/Album%20{i}/song.m4a"))
+    write_library(library, songs)
+    mounts = home / "mounts"
+    mounts.touch()
+    signed_in = set()
+
+    def dbus(service, path, interface, method, *args):
+        address = urlsplit(args[0][0] if method == "ShowFolders" else args[0])
+        if method == "ShowFolders":
+            signed_in.add(address.username)
+        elif address.username == USER and USER in signed_in:
+            mounts.write_text(f"//homenas.local/My\\040Music {str(share).replace(' ', chr(92) + '040')} cifs ro 0 0\n")
+        else:
+            raise OSError("KIOFuse failed to mount: Operation not permitted")
+
+    os.environ["XDG_CURRENT_DESKTOP"] = "KDE"
+    connect.SYSTEM = locations.SYSTEM = "Linux"
+    connect._reachable = lambda host: f"{host}.local"
+    connect._dbus = dbus
+    locations.MOUNTS = str(mounts)
+    return mounts
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m tests.fake_app", description=__doc__.splitlines()[0])
     parser.add_argument("--home", type=Path, help="keep TunesBack's settings and library here (default: a new temporary folder)")
+    parser.add_argument("--nas", action="store_true", help="put the iTunes library's songs on a NAS that isn't connected")
     parser.add_argument("--window", action="store_true", help="open the desktop window instead of a browser tab")
     parser.add_argument("--port", type=int, default=0, help="in the browser: port to listen on")
     parser.add_argument("--no-open", action="store_true", help="in the browser: don't open a tab")
@@ -140,6 +183,8 @@ def main() -> None:
                   "rockbox": data["player_listens"], "foobar2000": data["foobar_plays"]},
         "player": str(data["player"].root), "foobar2000": str(data["foobar"]),
     }
+    if args.nas:
+        info["mounts"] = str(put_songs_on_a_nas(home, data["library"]))
     (home / "fake_app.json").write_text(json.dumps(info, indent=1))
     print(f"""Fake services for TunesBack (home: {home})
   iTunes        set-up finds {data['library']}

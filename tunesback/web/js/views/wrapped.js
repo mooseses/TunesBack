@@ -37,7 +37,8 @@ async function load(deck) {
   }
 }
 
-const url = (card, size, extra) => cardImageUrl(card, state.deck.deck.format, size, state.deck.deck.seed, state.deck.rank, extra);
+const url = (card, size, extra) => cardImageUrl(card, state.deck.deck.format, size, state.deck.deck.seed, state.deck.rank,
+  { v: state.deck.version, ...extra });
 const themeName = (id) => options?.themes.find((t) => t.id === id)?.name ?? id;
 
 export function render(root) {
@@ -231,7 +232,7 @@ function renderEditor() {
   const layouts = h("div.layout-options", type.layouts.map((layout) => {
     const option = h("button.layout-option", { type: "button", "aria-pressed": String(layout.id === card.layout), onclick: () => setOwn({ layout: layout.id }) },
       h(`span.layout-thumb${deck.format === "square" ? ".square" : ""}`,
-        h("img", { src: cardImageUrl({ ...card, layout: layout.id }, deck.format, "thumb", deck.seed, state.deck.rank), alt: "", loading: "lazy" })),
+        h("img", { src: url({ ...card, layout: layout.id }, "thumb"), alt: "", loading: "lazy" })),
       h("span", layout.name));
     return option;
   }));

@@ -73,6 +73,16 @@ def prepare_qt_sandbox() -> None:
         os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 
+def prepare_file_dialogs() -> None:
+    """Have the Linux downloads choose files in the desktop's own dialog, with its bookmarks and
+    network drives. The Qt they bring has no KDE or GNOME parts, so it would show a plain dialog of
+    its own; the desktop's is reached through its portal, which Qt only does by itself in a Flatpak.
+    (Without a portal, Qt still shows its own.)
+    """
+    if SYSTEM == "linux" and getattr(sys, "frozen", False):
+        os.environ.setdefault("QT_QPA_PLATFORMTHEME", "xdgdesktopportal")
+
+
 class DesktopWindow:
     """Owns the pywebview window and everything the interface asks of it."""
 

@@ -201,3 +201,118 @@ def test_lastfm_account(api, monkeypatch):
         service.close()
     problems = api.call("sync_sources", {})["problems"]
     assert problems and "Couldn't reach Last.fm" in problems[0]["error"]
+
+
+# ---------- both of Spotify's downloads ----------
+
+def spotify_downloads(tmp_path, listens):
+    """The same listens as each of Spotify's downloads has them: (Account data, Extended history).
+    `listens` are (end time, ms played, title, artist, album). Account data cuts the end time to
+    the minute and leaves the album out."""
+    account, extended = tmp_path / "Account Data", tmp_path / "Extended History"
+    account.mkdir(parents=True)
+    extended.mkdir(parents=True)
+    (account / "StreamingHistory_music_0.json").write_text(json.dumps([
+        {"endTime": f"{at:%Y-%m-%d %H:%M}", "artistName": artist, "trackName": name, "msPlayed": ms}
+        for at, ms, name, artist, album in listens]))
+    (extended / "Streaming_History_Audio_2025.json").write_text(json.dumps([
+        {"ts": f"{at:%Y-%m-%dT%H:%M:%SZ}", "ms_played": ms, "master_metadata_track_name": name,
+         "master_metadata_album_artist_name": artist, "master_metadata_album_album_name": album}
+        for at, ms, name, artist, album in listens]))
+    return account, extended
+
+
+SPOTIFY_LISTENS = [(datetime(2025, 3, 1, 12, 0, 17) + timedelta(minutes=7 * i, seconds=13 * i), 200_000 + i,
+                    f"Song {i % 9}", "Artist", "Album") for i in range(40)]
+# The same song started twice within a minute, for exactly as long: two listens.
+SPOTIFY_LISTENS += [(datetime(2025, 3, 2, 9, 0, 11), 5_000, "Song 1", "Artist", "Album"),
+                    (datetime(2025, 3, 2, 9, 0, 48), 5_000, "Song 1", "Artist", "Album")]
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0), (0, 1, 0), (1, 0, 1)])
+def test_spotifys_two_downloads_count_each_listen_once(api, tmp_path, order):
+    downloads = spotify_downloads(tmp_path, SPOTIFY_LISTENS)
+    for which in order:
+        result = api.call("import_history", {"path": str(downloads[which])})
+    [source] = api.call("library", {})["sources"]
+    rows = api.store.plays([source["id"]])
+    assert len(rows) == len(SPOTIFY_LISTENS) == source["play_count"]
+    assert {r["album"] for r in rows} == {"Album"}  # the Extended history's copy, which knows more
+    assert result["new"] >= 0
+
+
+def test_spotifys_two_downloads_in_one_folder(api, tmp_path):
+    spotify_downloads(tmp_path / "Spotify", SPOTIFY_LISTENS)
+    result = api.call("import_history", {"path": str(tmp_path / "Spotify")})
+    assert result["new"] == len(SPOTIFY_LISTENS)
+
+
+def test_a_spotify_listen_in_only_one_download_is_kept(api, tmp_path):
+    account, _ = spotify_downloads(tmp_path / "all", SPOTIFY_LISTENS[:20])
+    _, extended = spotify_downloads(tmp_path / "older", SPOTIFY_LISTENS[:15])  # asked for earlier
+    api.call("import_history", {"path": str(account)})
+    result = api.call("import_history", {"path": str(extended)})
+    assert result["source"]["play_count"] == 20
+
+
+# ---------- a source removed while it syncs ----------
+
+class SlowService:
+    """An account whose history comes in two batches; `between` runs before the second one."""
+
+    def __init__(self, name, between=lambda: None):
+        self.name, self.between = name, between
+
+    def newer(self, after):
+        return iter(())
+
+    def older(self, before):
+        yield [Play.make(f"{self.name} {i}", self.name, "", ts(2025, 5, 1) + i * 300) for i in range(10)]
+        self.between()
+        yield [Play.make(f"{self.name} {i}", self.name, "", ts(2025, 4, 1) + i * 300) for i in range(10)]
+
+
+def test_removing_an_account_while_it_syncs(api, monkeypatch):
+    removed = api.store.add_source("lastfm", "account", "old", "online")["id"]
+    api.store.add_source("lastfm", "account", "other", "online")
+    added = {}
+
+    def remove_and_add():
+        api.call("remove_library", {"source_id": removed})
+        added.update(api.store.add_source("listenbrainz", "account", "new", "online"))
+
+    services = {"old": SlowService("old", remove_and_add), "other": SlowService("other")}
+    monkeypatch.setattr(api, "_service", lambda source, api_key=None: services[source["path"]])
+    result = api.call("sync_sources", {})
+
+    sources = {s["path"]: s for s in api.call("library", {})["sources"]}
+    assert set(sources) == {"other", "new"}
+    # The account added meanwhile isn't mistaken for the one that was removed.
+    assert sources["new"]["play_count"] == 0 and sources["new"]["last_sync"] is None
+    assert "sync" not in api.store.source(added["id"])["options"]
+    # And the other account's sync went on.
+    assert sources["other"]["play_count"] == 20 and sources["other"]["last_sync"]["error"] is None
+    assert result.get("problems") == [] and result["stopped"] is False
+
+
+def test_removing_an_account_during_its_first_import(api, monkeypatch):
+    def remove():
+        api.call("remove_library", {"source_id": api.store.sources()[0]["id"]})
+
+    service = SlowService("someone", remove)
+    service.check = lambda: {"name": "someone", "plays": 20}
+    monkeypatch.setattr(api, "_service", lambda source, api_key=None: service)
+    result = api.call("add_account", {"kind": "listenbrainz", "username": "someone"})
+    assert "removed" in result["error"]
+    assert api.call("library", {})["sources"] == []
+
+
+def test_a_removed_sources_id_is_never_used_again(tmp_path):
+    path = tmp_path / "library.sqlite"
+    store = LibraryStore(path)
+    first = store.add_source("lastfm", "account", "a", "online")["id"]
+    store.remove_source(first)
+    store.close()
+    store = LibraryStore(path)
+    assert store.add_source("lastfm", "account", "b", "online")["id"] != first
+    store.close()

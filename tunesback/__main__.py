@@ -4,9 +4,9 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-import webbrowser
 
 from . import APP_NAME, __version__
+from .app import launch
 from .app.api import Api
 from .app.server import AppServer
 from .app.settings import Settings, configure_logging
@@ -18,7 +18,7 @@ def _run_browser(settings: Settings, port: int, open_browser: bool) -> None:
     server = AppServer(Api(settings), port)
     print(f"{APP_NAME} is running at {server.url}  (Ctrl+C to quit)")
     if open_browser:
-        webbrowser.open(server.url)
+        launch.open_url(server.url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -31,7 +31,7 @@ def _run_window(settings: Settings, debug: bool) -> bool:
     """Returns False if no native webview is available on this system."""
     try:
         import webview
-        from .app.window import DesktopWindow, preferred_gui, prepare_qt_sandbox
+        from .app.window import DesktopWindow, preferred_gui, prepare_file_dialogs, prepare_qt_sandbox
     except ImportError as e:
         log.warning("pywebview is not installed (%s)", e)
         return False
@@ -39,6 +39,7 @@ def _run_window(settings: Settings, debug: bool) -> bool:
     gui = preferred_gui()
     if gui == "qt":
         prepare_qt_sandbox()
+        prepare_file_dialogs()
     api = Api(settings)
     server = AppServer(api)
     server.start_background()

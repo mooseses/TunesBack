@@ -6,6 +6,7 @@ Skipped unless Playwright is installed (pip install playwright && playwright ins
 TUNESBACK_E2E_CHROMIUM=path uses another Chromium; TUNESBACK_E2E_SHOTS=folder keeps a screenshot
 of each step (CI uploads them).
 """
+import contextlib
 import json
 import os
 import re
@@ -30,13 +31,18 @@ TIMEOUT = 90_000  # ms: an import, a sync or an analysis
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
+    with running(tmp_path_factory.mktemp("home")) as app:
+        yield app
+
+
+@contextlib.contextmanager
+def running(home, *options):
     """The app on a free port with fake services, in a home of its own: (url, fake_app.json)."""
-    home = tmp_path_factory.mktemp("home")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     log = (home / "app.log").open("w")
-    process = subprocess.Popen([sys.executable, "-m", "tests.fake_app", "--home", str(home), "--port", str(port), "--no-open"],
+    process = subprocess.Popen([sys.executable, "-m", "tests.fake_app", "--home", str(home), "--port", str(port), "--no-open", *options],
                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
     url = f"http://127.0.0.1:{port}/"
     try:
@@ -60,24 +66,33 @@ def app(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def page(app):
-    shots = os.environ.get("TUNESBACK_E2E_SHOTS")
-    if shots:
-        Path(shots).mkdir(parents=True, exist_ok=True)
+def browser():
     with sync_api.sync_playwright() as p:
         chromium = os.environ.get("TUNESBACK_E2E_CHROMIUM")
         browser = p.chromium.launch(executable_path=chromium) if chromium else p.chromium.launch()
-        context = browser.new_context(viewport={"width": 1228, "height": 800})
-        context.set_default_timeout(TIMEOUT)
-        page = context.new_page()
-        page.problems = []
-        page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
-        page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
-        page.on("response", lambda r: r.status >= 500 and page.problems.append(f"{r.status} from {r.url}"))
-        page.shot = lambda name: shots and page.screenshot(path=str(Path(shots) / f"{name}.png"))
-        page.goto(app[0])
-        yield page
+        yield browser
         browser.close()
+
+
+@pytest.fixture(scope="module")
+def page(app, browser):
+    return open_page(browser, app[0])
+
+
+def open_page(browser, url):
+    shots = os.environ.get("TUNESBACK_E2E_SHOTS")
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+    context = browser.new_context(viewport={"width": 1228, "height": 800})
+    context.set_default_timeout(TIMEOUT)
+    page = context.new_page()
+    page.problems = []
+    page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
+    page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
+    page.on("response", lambda r: r.status >= 500 and page.problems.append(f"{r.status} from {r.url}"))
+    page.shot = lambda name: shots and page.screenshot(path=str(Path(shots) / f"{name}.png"))
+    page.goto(url)
+    return page
 
 
 def count(text: str) -> int:
@@ -192,6 +207,37 @@ def test_wrapped_draws_every_card(page):
     assert not page.problems, page.problems
 
 
+def card_images(page) -> dict[str, str]:
+    """Each card on the Wrapped page as (a hash of) the image that is on screen."""
+    page.wait_for_function("""() => { const all = [...document.querySelectorAll('.card-tile')];
+        return all.length >= 5 && all.every((t) => !t.classList.contains('loading') && !t.classList.contains('updating')
+          && t.querySelector('img')?.naturalWidth > 0); }""")
+    return page.evaluate("""async () => {
+        const out = {};
+        for (const img of document.querySelectorAll('.card-tile img')) {
+          const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 106 });
+          canvas.getContext('2d').drawImage(img, 0, 0, 60, 106);
+          out[img.alt] = canvas.toDataURL();
+        }
+        return out;
+      }""")
+
+
+def test_wrapped_shows_the_recap_you_just_made(page):
+    """The browser keeps card images by their address: another recap's cards need their own."""
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    before = card_images(page)
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.get_by_role("button", name="All time").click()
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    after = card_images(page)
+    assert "Top songs card" in before and "Top songs card" in after, (list(before), list(after))
+    assert after["Top songs card"] != before["Top songs card"]
+    assert not page.problems, page.problems
+
+
 def expect_visible(page, title: str) -> None:
     sync_api.expect(page.locator(".widgets .card-title, .widgets .label, .widgets h3", has_text=title).first).to_be_visible()
 
@@ -238,3 +284,77 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     expect(rows.filter(has_text="Rockbox")).to_be_visible()
     page.shot("10-library")
     assert not page.problems, page.problems
+
+
+def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
+    expect = sync_api.expect
+    with running(tmp_path, "--nas") as (url, info):
+        page = open_page(browser, url)
+        page.get_by_role("button", name="Get started").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Use this library").click()
+        page.locator(".oobe-heading", has_text="Got it!").wait_for()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Skip for now").click()
+
+        # The last step of set-up: a wrong name first, then the right one.
+        expect(page.locator(".oobe-heading")).to_have_text("Your songs are on HomeNAS")
+        page.shot("nas-1-connect")
+        page.get_by_role("button", name="Connect").click()
+        page.get_by_label("User name on HomeNAS").fill("nobody")
+        page.shot("nas-2-user")
+        page.get_by_role("button", name="Sign in").click()
+        page.shot("nas-3-sign-in")
+        page.get_by_role("button", name="I've signed in").click()
+        expect(page.locator(".oobe-result.error")).to_have_text("HomeNAS still isn't connected.")
+        page.get_by_label("User name on HomeNAS").fill(USER)
+        page.shot("nas-4-again")
+        page.get_by_role("button", name="Sign in").click()
+        page.get_by_role("button", name="I've signed in").click()
+        page.get_by_role("button", name="See my stats").click()
+        expect(page.locator(".art.loaded").first).to_be_visible()
+        assert page.locator("#notice").is_hidden()
+
+        # The next start, without the drive: a reminder. KDE still knows the password, so it's one press.
+        Path(info["mounts"]).write_text("")
+        page.reload()
+        notice = page.locator("#notice")
+        expect(notice).to_contain_text("Your songs are on HomeNAS, which isn't connected")
+        page.shot("nas-5-reminder")
+        notice.get_by_role("button", name="Connect").click()
+        expect(page.locator(".toast")).to_contain_text("HomeNAS is connected")
+        expect(notice).to_be_hidden()
+
+        # With steps left for you, the reminder shows them in a dialog.
+        Path(info["mounts"]).write_text("")
+        page.evaluate("""() => fetch("/api/update_settings", {method: "POST", body: '{"changes": {"share_users": {}}}', headers: {
+            "Content-Type": "application/json", "X-TunesBack-Token": document.querySelector("meta[name=tunesback-token]").content}})""")
+        page.reload()
+        notice.get_by_role("button", name="Connect").click()
+        dialog = page.locator("#message-dialog")
+        expect(dialog.locator("h2")).to_have_text("Your songs are on HomeNAS")
+        page.shot("nas-6-dialog")
+        dialog.get_by_role("button", name="Not now").click()
+        expect(notice).to_be_visible()
+        notice.get_by_role("button", name="Connect").click()
+        dialog.get_by_label("User name on HomeNAS").fill(USER)
+        page.keyboard.press("Enter")
+        expect(page.locator(".toast")).to_contain_text("HomeNAS is connected")
+        expect(dialog).to_be_hidden()
+        expect(notice).to_be_hidden()
+
+        # Closed, it stays away until the next start.
+        Path(info["mounts"]).write_text("")
+        page.reload()
+        notice.get_by_role("button", name="Close").click()
+        page.locator('.nav-item[data-view="services"]').click()
+        expect(notice).to_be_hidden()
+
+        # Adding an account doesn't bring it up again: only a library has songs on a drive.
+        page.locator(".service-option", has_text="Last.fm").click()
+        page.locator("#oobe-lastfm-user").fill(USER)
+        page.locator("#onboarding").get_by_role("button", name="Connect").click()
+        page.locator("#onboarding").get_by_role("button", name="Done").click()
+        expect(page.locator("#onboarding")).to_be_hidden()
+        assert not page.problems, page.problems

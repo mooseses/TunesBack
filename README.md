@@ -115,7 +115,8 @@ The first time you open TunesBack, it asks which music apps you use and sets eac
 **iTunes / Apple Music.** iTunes keeps a running play count per song, not a history, so TunesBack takes a
 *reading* of your library each time it opens and compares readings to see what you played in between. It
 finds the library on this computer or a network drive; otherwise point it to the file (in iTunes or Music:
-**File → Library → Export Library**). Older exports can be added as extra readings to go further back. On
+**File → Library → Export Library**). Album covers come from the song files, so if those are on a drive that isn't
+connected, TunesBack helps you connect it. Older exports can be added as extra readings to go further back. On
 Windows, *Edit → Preferences → Advanced → Share iTunes Library XML with other applications* keeps the file
 up to date.
 

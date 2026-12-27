@@ -29,6 +29,9 @@ class Play:
     genre: Optional[str] = None
     year: Optional[int] = None
     location: Optional[str] = None
+    # The time by the player's own clock, as its log has it: a clock with no time zone, so this names
+    # the listen for good, while played_at depends on the time zone this computer was in.
+    clock: Optional[int] = None
 
     @classmethod
     def make(cls, name, artist, album, played_at, **kw) -> Optional["Play"]:
@@ -45,6 +48,10 @@ class SourceError(Exception):
 
 class Stopped(Exception):
     """The user cancelled a sync; what was fetched so far is kept."""
+
+
+class SourceRemoved(Exception):
+    """The source was removed while it was being synced or read."""
 
 
 # Each sync asks again for the listens of this long before the newest one stored. Scrobblers

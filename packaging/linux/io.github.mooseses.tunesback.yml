@@ -13,6 +13,12 @@ finish-args:
   - --device=dri
   # Your iTunes/Apple Music library XML and the music files it points to (for artwork).
   - --filesystem=home:ro
+  # The same for music on USB drives and network shares, and showing a share in the file manager to sign in.
+  - --filesystem=/media:ro
+  - --filesystem=/run/media:ro
+  - --filesystem=/mnt:ro
+  - --filesystem=xdg-run/gvfs:ro
+  - --talk-name=org.freedesktop.FileManager1
   - --filesystem=xdg-pictures  # saving Wrapped cards
   - --filesystem=xdg-download
   - --talk-name=com.canonical.AppMenu.Registrar  # KDE's global menu

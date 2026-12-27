@@ -24,8 +24,9 @@ export function setCardFlags(flags) {
   cardFlags = flags;
 }
 
-/** A card image: `size` is "thumb", "preview" or "full". */
-export function cardImageUrl(card, format, size, seed, rank, extra = {}) {
+/** A card image: `size` is "thumb", "preview" or "full". `extra` needs the deck's version as `v` for
+ *  cards of a recap: the browser keeps images by address, and another recap's look the same otherwise. */
+export function cardImageUrl(card, format, size, seed, rank, extra) {
   const query = new URLSearchParams({ s: seed, r: rank, token, ...cardFlags, ...extra });
   return `/api/card/${card.type}/${card.layout}/${card.theme}/${format}/${size}.jpg?${query}`;
 }
@@ -43,6 +44,11 @@ let flushTimer = null;
 
 export function cachedArtwork(location) {
   return artCache.get(location);
+}
+
+/** Ask again for the covers that weren't there, e.g. once their drive is connected. */
+export function forgetMissingArtwork() {
+  for (const [location, uri] of artCache) if (!uri) artCache.delete(location);
 }
 
 export function requestArtwork(location, tile) {

@@ -2,6 +2,7 @@
 patient with hiccups (retries with backoff) and clear when it gives up."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import re
@@ -12,6 +13,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Callable, Optional
+
+import certifi
 
 from .. import __version__
 from .plays import SourceError, Stopped
@@ -26,14 +29,10 @@ _SECRET_PARAMS = re.compile(r"(?<=[?&])(api_key|token|sk)=[^&]+")
 
 
 def ssl_context() -> ssl.SSLContext:
-    """The system's certificates, plus certifi's when it's installed (packaged
-    Python builds don't always find the system ones)."""
+    """The system's certificates, plus certifi's: the OpenSSL in the Linux and macOS downloads looks
+    for the system's where the build machine keeps them, and finds none on many other systems."""
     context = ssl.create_default_context()
-    try:
-        import certifi
-        context.load_verify_locations(certifi.where())
-    except (ImportError, OSError):
-        pass
+    context.load_verify_locations(certifi.where())
     return context
 
 
@@ -110,8 +109,12 @@ class Client:
                 wait = float(retry_after) if retry_after else None
             except ValueError:
                 wait = None
-            return e.code, _json(e.read()), wait
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            try:
+                body = _json(e.read())
+            except (OSError, http.client.HTTPException):  # cut off half way: the status says enough
+                body = None
+            return e.code, body, wait
+        except (OSError, http.client.HTTPException) as e:  # no connection, or one cut off half way
             log.info("%s: %s", self.name, e)
             return None, None, None
 

@@ -26,6 +26,7 @@ DEFAULTS = {
     "sources_wanted": [],  # players picked during set-up that aren't supported yet
     "cards": {},  # the Wrapped deck's design: format, theme, shuffle seed and per-card choices
     "lastfm_api_key": None,  # entered during set-up when this build doesn't come with one
+    "share_users": {},  # your user name on each NAS whose share TunesBack had connected: {host: name}
     "recap": {},  # the last recap chosen on the Library page: source, period preset, dates, combine
     "sidebar_width": 180,  # pixels; a new installation starts with the narrowest
     "window_size": None,  # [width, height] when TunesBack last closed; None: the smallest size
@@ -135,11 +136,21 @@ class Settings:
         self._values = dict(DEFAULTS)
         try:
             stored = json.loads(self._path.read_text(encoding="utf-8"))
+            if not isinstance(stored, dict):
+                raise ValueError("not a list of settings")
             self._values.update(self._validated(stored))
         except FileNotFoundError:
             pass
-        except (OSError, ValueError) as e:
+        except OSError as e:
             log.warning("Ignoring unreadable settings file %s: %s", self._path, e)
+        except ValueError as e:
+            # Damaged. Kept next to the new one: it may hold a Last.fm key that's nowhere else.
+            aside = self._path.with_suffix(".damaged.json")
+            log.warning("Setting a damaged settings file aside as %s: %s", aside, e)
+            try:
+                os.replace(self._path, aside)
+            except OSError as error:
+                log.warning("Couldn't set it aside: %s", error)
 
     @staticmethod
     def _validated(changes: dict) -> dict:
@@ -157,7 +168,7 @@ class Settings:
                 value = bool(value)
             if key == "last_folder" and value is not None and not isinstance(value, str):
                 continue
-            if key in ("cards", "recap") and not isinstance(value, dict):
+            if key in ("cards", "recap", "share_users") and not isinstance(value, dict):
                 continue
             if key == "lastfm_api_key" and value is not None and not isinstance(value, str):
                 continue
@@ -212,15 +223,22 @@ class Settings:
         """Everything back to how a new installation starts."""
         with self._lock:
             self._values = dict(DEFAULTS)
-        return self.update({})
+            self._save()
+            return dict(self._values)
 
     def update(self, changes: dict) -> dict:
         with self._lock:
             self._values.update(self._validated(changes))
-            values = dict(self._values)
+            self._save()
+            return dict(self._values)
+
+    def _save(self) -> None:
+        """Write the file (with the lock held: the window and the page both save settings). It is
+        replaced in one go, so a crash half way leaves the last one."""
+        temp = self._path.with_suffix(".tmp")
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps(values, indent=2), encoding="utf-8")
+            temp.write_text(json.dumps(self._values, indent=2), encoding="utf-8")
+            os.replace(temp, self._path)
         except OSError as e:
             log.warning("Could not save settings: %s", e)
-        return values

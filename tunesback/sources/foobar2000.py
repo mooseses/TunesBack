@@ -9,7 +9,8 @@ a reading, like an iTunes library export.
 The export names files, not songs, so titles and artists come from the files'
 own tags (or failing that their names and folders). Tags read once are kept
 with the source and reused while the file is still counted under the same
-statistics ID, which foobar2000 derives from the song's tags.
+statistics ID, which foobar2000 derives from the song's tags. Names that had
+to be guessed are looked for in the file again with each new export.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Mapping, Optional
@@ -133,6 +135,22 @@ def scan_folder(folder: str) -> list[SnapshotInfo]:
     return labelled
 
 
+def _was_guessed(known: Track, paths: list[str]) -> bool:
+    """Whether what's known came from the file's name and folders (the file couldn't be read then).
+    A file's own tags come with its length, even when they say the same."""
+    if known.duration_ms or not paths:
+        return False
+    guess = _named(guess_from_path(paths[0]))
+    return (known.name, known.artist, known.album) == (guess.title, guess.artist, guess.album)
+
+
+def _named(tags: FileTags) -> FileTags:
+    """Tags with something in place of what's missing, as tracks are stored."""
+    artist = tags.artist or tags.album_artist or "Unknown Artist"
+    return replace(tags, title=tags.title or "Unknown", artist=artist, album_artist=tags.album_artist or artist,
+                   album=tags.album or "Unknown Album")
+
+
 def _tags_for(attrs: Mapping[str, str], paths: list[str], known: Optional[Track]) -> FileTags:
     # Some exports (and other tools writing this format) name the song themselves.
     title = clean_text(attrs.get("title"))
@@ -140,7 +158,7 @@ def _tags_for(attrs: Mapping[str, str], paths: list[str], known: Optional[Track]
     if title and artist:
         return FileTags(title=title, artist=artist, album=clean_text(attrs.get("album")),
                         album_artist=clean_text(attrs.get("albumartist") or attrs.get("album_artist")))
-    if known is not None:
+    if known is not None and not _was_guessed(known, paths):
         return FileTags(title=known.name, artist=known.artist, album=known.album, album_artist=known.album_artist,
                         genre=known.genre, year=known.year, duration_ms=known.duration_ms or None)
     for path in paths:
@@ -172,14 +190,13 @@ def load_snapshot(path: str, date: Optional[datetime] = None,
             # The statistics ID follows the song's tags; with the file's path it says the tags read
             # last time still hold.
             persistent_id = f"foobar2000:{attrs.get('id') or ''}:{paths[0] if paths else ''}"
-            tags = _tags_for(attrs, paths, known.get(persistent_id))
+            tags = _named(_tags_for(attrs, paths, known.get(persistent_id)))
             last = parse_time(attrs, "LastPlayed")
             if last and (newest_play is None or last > newest_play):
                 newest_play = last
-            artist = tags.artist or tags.album_artist or "Unknown Artist"
             tracks.append(Track(
-                persistent_id=persistent_id, name=tags.title or "Unknown", artist=artist,
-                album_artist=tags.album_artist or artist, album=tags.album or "Unknown Album",
+                persistent_id=persistent_id, name=tags.title, artist=tags.artist,
+                album_artist=tags.album_artist, album=tags.album,
                 genre=tags.genre, year=tags.year, duration_ms=tags.duration_ms or 0,
                 play_count=max(_int(attrs.get("count")), 0), skip_count=0,
                 date_added=parse_time(attrs, "Added"),

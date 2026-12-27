@@ -1,5 +1,6 @@
 """Render a few cards from made-up data: proves a packaged build can draw cards
-(resvg, the bundled fonts, and a system font for other scripts)."""
+(resvg, the bundled fonts, and a system font for other scripts), and has the
+certificates it needs to reach any online service."""
 from __future__ import annotations
 
 import random
@@ -10,6 +11,7 @@ from PIL import Image
 from .data import CardData, Item
 from .deck import CardChoice, draw
 from .fonts import FontSpec, bundled_face, runs
+from ..sources import http
 
 
 VARIANTS = {
@@ -73,4 +75,6 @@ def run(path: str) -> int:
     with open(path + ".txt", "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print(f"Drew {len(cards)} cards to {path} at {datetime.now():%H:%M:%S}")
-    return 0
+    authorities = http.ssl_context().cert_store_stats()["x509_ca"]
+    print(f"Trusts {authorities} certificate authorities")
+    return 0 if authorities else 1

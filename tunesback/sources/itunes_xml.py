@@ -153,8 +153,11 @@ def load_snapshot(path: str, date: Optional[datetime] = None) -> Snapshot:
     try:
         with open(path, "rb") as f:
             data = plistlib.load(f)
-    except plistlib.InvalidFileException as e:
-        raise ValueError(f"{os.path.basename(path)} is not a valid library export") from e
+    except OSError:
+        raise
+    except Exception as e:  # plistlib raises many kinds of errors on a damaged or half-written file
+        raise ValueError(f"{os.path.basename(path)} can't be read as a library export. If it's still being "
+                         "saved, try again in a moment.") from e
     if not isinstance(data, dict) or not isinstance(data.get("Tracks"), dict):
         raise ValueError(f"{os.path.basename(path)} has no track list")
 
@@ -192,7 +195,8 @@ def _windows_prefs_locations() -> list[str]:
     try:
         with open(prefs, "rb") as f:
             data = plistlib.load(f)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except Exception as e:  # not there, or damaged (plistlib raises many kinds of errors)
+        log.debug("Can't read %s: %s", prefs, e)
         return []
     found = []
 

@@ -4,6 +4,7 @@ import { checkForUpdates, openAbout, showUpdate } from "./about.js";
 import { initSidebar, setNativeSidebar, toggleSidebar } from "./sidebar.js";
 import { initWindow, setTitleBarMenu } from "./window.js";
 import * as setup from "./views/setup.js";
+import { remindAboutDrives } from "./views/drives.js";
 import { openOnboarding } from "./views/onboarding.js";
 import * as overview from "./views/overview.js";
 import * as charts from "./views/charts.js";
@@ -493,6 +494,10 @@ async function init() {
     return;
   }
   await showLibrary({ recap: true });
+  remindAboutDrives(() => {
+    state.deck = null; // draw the cards again, with covers
+    render();
+  });
   syncInBackground();
   checkUpdatesInBackground();
 }
