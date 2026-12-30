@@ -12,6 +12,8 @@ Sources come in two kinds:
   any date range can be counted directly.
 - A Rockbox player ("device") can be either, or both: its logs become plays,
   and its database's play counts become readings, each time it's connected.
+- So can another app's own file ("database": Strawberry, Navidrome, one TunesBack
+  has never heard of), read again whenever the app changed it.
 """
 from __future__ import annotations
 
@@ -21,13 +23,13 @@ import os
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Sequence
 
 from .model import Snapshot, Track, normalize_key
-from .sources import foobar2000, itunes_xml, rockbox
-from .sources.plays import Play, SourceRemoved
+from .sources import foobar2000, itunes_xml, others, rockbox
+from .sources.plays import Play, SourceRemoved, match_log
 
 # Bumped whenever the schema changes; LibraryStore migrates older files on open.
 SCHEMA_VERSION = 3
@@ -35,16 +37,19 @@ SCHEMA_VERSION = 3
 log = logging.getLogger(__name__)
 
 # How each kind of counter source's files are found and read.
-FORMATS = {"itunes": itunes_xml, "foobar2000": foobar2000}
+FORMATS = {"itunes": itunes_xml, "musicbee": itunes_xml, "foobar2000": foobar2000}
+# An app's counts that are the same as before are written down again after this long.
+SAME_COUNTS_EVERY = timedelta(days=1)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);  -- "last_source_id", "listens_dated_at_start"
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,            -- "itunes", "foobar2000", "rockbox", "lastfm", "listenbrainz", "spotify"
+    kind TEXT NOT NULL,            -- "itunes", "foobar2000", "rockbox", "lastfm", "listenbrainz", "spotify", "plex",
+                                   -- an app of others.APPS, or "other"
     mode TEXT NOT NULL,            -- "file" (live library file), "folder" (of exports),
-                                   -- "account" (an online profile), "export" (a data download)
-                                   -- or "device" (a music player's drive)
+                                   -- "account" (an online profile), "export" (a data download),
+                                   -- "device" (a music player's drive) or "database" (an app's own file)
     path TEXT NOT NULL,            -- file or folder, or the account's user name
     location TEXT NOT NULL,        -- "local", "network", "online" or "device"
     added_at TEXT NOT NULL,
@@ -263,6 +268,8 @@ class LibraryStore:
             return [ReadingResult("error", error="That library is no longer set up.")]
         if source["mode"] == "device":
             return self.read_device(source_id)
+        if source["mode"] == "database":
+            return self.read_database(source_id)
         if source["mode"] not in ("file", "folder"):
             return []  # play sources are synced, not read
         if source["mode"] == "folder":
@@ -292,19 +299,25 @@ class LibraryStore:
             st = os.stat(path)
         except OSError:
             return ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")
-        with self._lock:
-            existing = self._db.execute(
-                "SELECT id FROM readings WHERE source_id = ? AND file_path = ? AND file_mtime = ? AND file_size = ?",
-                (source_id, path, st.st_mtime, st.st_size)).fetchone()
+        stamp = (st.st_mtime, st.st_size)
+        existing = self._read_before(source_id, path, stamp)
         if existing:
-            return ReadingResult("unchanged", reading=self._reading(existing["id"]))
+            return ReadingResult("unchanged", reading=existing)
         try:
             snapshot = load()
         except (ValueError, OSError) as e:
             return ReadingResult("error", error=str(e))
-        reading_id = self._store(source_id, snapshot, origin, path, st)
+        reading_id = self._store(source_id, snapshot, origin, path, stamp)
         log.info("Recorded reading %s of %s (%d tracks)", reading_id, path, len(snapshot.tracks))
         return ReadingResult("new", reading=self._reading(reading_id))
+
+    def _read_before(self, source_id: int, path: str, stamp: Sequence) -> Optional[dict]:
+        """The reading that was taken of this very file."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT id FROM readings WHERE source_id = ? AND file_path = ? AND file_mtime = ? AND file_size = ?",
+                (source_id, path, *stamp)).fetchone()
+        return self._reading(row["id"]) if row else None
 
     def known_tracks(self, source_id: int) -> dict[str, Track]:
         """A source's tracks by persistent ID, as last read (their tags, for reading the next export)."""
@@ -335,6 +348,51 @@ class LibraryStore:
                                             "read_at": _now()})
         return results
 
+    def read_database(self, source_id: int, contents: Optional[others.Contents] = None) -> list[ReadingResult]:
+        """Read another app's file, if the app changed it: new listens from its log, and a reading of its
+        counts. `contents`: what's in it, when it was read already (to connect it)."""
+        source = self.source(source_id)
+        path, known = others.newest(source["path"]), source["options"].get("database") or {}
+        try:
+            stamp = list(others.stamp(path))
+            if contents is None:
+                if stamp == known.get("stamp"):
+                    return [ReadingResult("unchanged")]
+                layout = others.Layout(**known["layout"]) if known.get("layout") else None
+                contents = others.read(path, known.get("person"), layout)
+        except OSError:
+            return [ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")]
+        except ValueError as e:
+            return [ReadingResult("error", error=str(e))]
+        if path != source["path"]:
+            self.set_path(source_id, path)
+        results = []
+        if contents.plays:
+            new = self.add_plays(source_id, contents.plays)
+            new -= match_log(self, source_id, contents.plays)  # the log is read whole: follow what was renamed in it
+            results.append(ReadingResult("listens", plays=max(new, 0)))
+        if contents.snapshot is not None:
+            # With a log, counts matter only for what was played before it began: one reading has that.
+            counted = any(r["source_id"] == source_id for r in self.readings())
+            if (contents.plays and counted or self._read_before(source_id, path, stamp)
+                    or self._just_counted(source_id, contents.snapshot)):
+                with self._lock, self._db:
+                    self._keep_details(source_id, contents.snapshot.tracks)  # a song can have been renamed
+            else:
+                reading_id = self._store(source_id, contents.snapshot, "automatic", path, stamp)
+                results.append(ReadingResult("new", reading=self._reading(reading_id)))
+        self.set_options(source_id, database={**known, "stamp": stamp})
+        return results or [ReadingResult("unchanged")]
+
+    def _just_counted(self, source_id: int, snapshot: Snapshot) -> bool:
+        """Whether the latest reading has these very counts, and isn't old. (A server writes to its
+        database all day long, played or not.)"""
+        latest = max((r for r in self.readings() if r["source_id"] == source_id), key=lambda r: r["date"], default=None)
+        if latest is None or abs(snapshot.date - datetime.fromisoformat(latest["date"])) >= SAME_COUNTS_EVERY:
+            return False
+        counts = lambda tracks: sorted((_track_key(t), t.play_count, t.skip_count) for t in tracks)
+        return counts(self.load(latest["id"]).tracks) == counts(snapshot.tracks)
+
     def _moved_player(self, source: dict) -> Optional[str]:
         """The same player connected somewhere else (another drive letter or mount point)."""
         target = (source["options"].get("player") or {}).get("target")
@@ -348,33 +406,37 @@ class LibraryStore:
         log.info("%s is now connected at %s", source["path"], matches[0].path)
         return matches[0].path
 
-    def _store(self, source_id: int, snapshot: Snapshot, origin: str, path: str, st: os.stat_result) -> int:
+    def _store(self, source_id: int, snapshot: Snapshot, origin: str, path: str, stamp: Sequence) -> int:
         with self._lock, self._db:
             self._must_exist(source_id)
             cursor = self._db.execute(
                 """INSERT INTO readings (source_id, date, taken_at, origin, file_path, file_mtime, file_size,
                                          track_count, total_plays) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (source_id, snapshot.date.isoformat(timespec="seconds"), _now(), origin, path, st.st_mtime,
-                 st.st_size, len(snapshot.tracks), sum(t.play_count for t in snapshot.tracks)))
+                (source_id, snapshot.date.isoformat(timespec="seconds"), _now(), origin, path, *stamp,
+                 len(snapshot.tracks), sum(t.play_count for t in snapshot.tracks)))
             reading_id = cursor.lastrowid
-            # Track details are kept once per source and updated to the newest reading.
-            self._db.executemany(
-                """INSERT INTO tracks (source_id, key, persistent_id, name, artist, album_artist, album, genre,
-                                       year, duration_ms, date_added, location)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT (source_id, key) DO UPDATE SET
-                     name = excluded.name, artist = excluded.artist, album_artist = excluded.album_artist,
-                     album = excluded.album, genre = excluded.genre, year = excluded.year,
-                     duration_ms = excluded.duration_ms, date_added = excluded.date_added,
-                     location = excluded.location""",
-                [(source_id, _track_key(t), t.persistent_id, t.name, t.artist, t.album_artist, t.album, t.genre,
-                  t.year, t.duration_ms, t.date_added.isoformat() if t.date_added else None, t.location)
-                 for t in snapshot.tracks])
+            self._keep_details(source_id, snapshot.tracks)
             ids = dict(self._db.execute("SELECT key, id FROM tracks WHERE source_id = ?", (source_id,)).fetchall())
             self._db.executemany(
                 "INSERT OR REPLACE INTO counts (reading_id, track_id, plays, skips) VALUES (?, ?, ?, ?)",
                 [(reading_id, ids[_track_key(t)], t.play_count, t.skip_count) for t in snapshot.tracks])
         return reading_id
+
+    def _keep_details(self, source_id: int, tracks: Iterable[Track]) -> None:
+        """Track details are kept once per source, as they were last read. (Inside a transaction.)"""
+        self._must_exist(source_id)
+        self._db.executemany(
+            """INSERT INTO tracks (source_id, key, persistent_id, name, artist, album_artist, album, genre,
+                                   year, duration_ms, date_added, location)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (source_id, key) DO UPDATE SET
+                 name = excluded.name, artist = excluded.artist, album_artist = excluded.album_artist,
+                 album = excluded.album, genre = excluded.genre, year = excluded.year,
+                 duration_ms = excluded.duration_ms, date_added = excluded.date_added,
+                 location = excluded.location""",
+            [(source_id, _track_key(t), t.persistent_id, t.name, t.artist, t.album_artist, t.album, t.genre,
+              t.year, t.duration_ms, t.date_added.isoformat() if t.date_added else None, t.location)
+             for t in tracks])
 
     def _reading(self, reading_id: int) -> Optional[dict]:
         return next((r for r in self.readings() if r["id"] == reading_id), None)
@@ -553,4 +615,4 @@ class LibraryStore:
             return self._db.execute("""
                 SELECT t.name, t.artist, t.album, t.genre, t.year, t.duration_ms, t.location
                 FROM tracks t JOIN sources s ON s.id = t.source_id
-                WHERE s.mode IN ('file', 'folder', 'device') ORDER BY t.id DESC""").fetchall()
+                WHERE s.mode IN ('file', 'folder', 'device', 'database') ORDER BY t.id DESC""").fetchall()

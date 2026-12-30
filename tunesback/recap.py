@@ -1,23 +1,27 @@
 """Building a recap from one or more sources over a period."""
 from __future__ import annotations
 
+import os
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 from .library import LibraryStore
+from .sources.others import APPS
 from .stats.period import TrackActivity, period_activity
 from .stats.plays import Enricher, activity_from_plays, main_artist_key, merge, song_key, timeline
 from .stats.report import Report, report_from_activity
 
 COUNTER_MODES = ("file", "folder")
+BOTH_MODES = ("device", "database")  # these can have listens, counts, or both
 NAMES = {"itunes": "iTunes", "lastfm": "Last.fm", "listenbrainz": "ListenBrainz", "spotify": "Spotify",
-         "foobar2000": "foobar2000", "rockbox": "Rockbox", "plex": "Plex"}
+         "foobar2000": "foobar2000", "rockbox": "Rockbox", "plex": "Plex",
+         **{app: about.name for app, about in APPS.items()}}
 
 
 def source_name(source: dict) -> str:
-    name = NAMES.get(source["kind"], source["kind"])
+    name = NAMES.get(source["kind"]) or os.path.basename(source["path"])  # an app it doesn't know: its file
     account = server_name(source) or source["path"]
     return f"{name} ({account})" if source["mode"] == "account" else name
 
@@ -29,8 +33,8 @@ def server_name(source: dict) -> Optional[str]:
 
 def is_counter(source: dict) -> bool:
     """Whether a source is recapped from readings (play counts at points in time) rather than
-    from listens. A player counts as one until its logs give it listens."""
-    if source["mode"] == "device":
+    from listens. A player (or an app's own file) counts as one until its logs give it listens."""
+    if source["mode"] in BOTH_MODES:
         return not source.get("play_count")
     return source["mode"] in COUNTER_MODES
 
@@ -86,7 +90,8 @@ def _before_the_logs(store: LibraryStore, source: dict, start: Optional[datetime
     counted = period_activity(store.load(last["id"]), store.load(first["id"]) if first else None)
 
     # Logged by the time the player wrote these counts (and not after TunesBack read them).
-    written = min(datetime.fromisoformat(last["date"]) + _FILE_DATE_MARGIN, datetime.fromisoformat(last["taken_at"]))
+    margin = _FILE_DATE_MARGIN if source["mode"] == "device" else timedelta()
+    written = min(datetime.fromisoformat(last["date"]) + margin, datetime.fromisoformat(last["taken_at"]))
     logged = Counter(song_key(row["name"], row["artist"]) for row in store.plays(
         [source["id"]], end=int(written.replace(tzinfo=timezone.utc).timestamp()) + 1))
     activity = []
@@ -138,7 +143,7 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
             history_start = row["first"] if history_start is None else min(history_start, row["first"])
         start_ts = int(start.timestamp()) if start else None
         end_ts = int(end.timestamp()) if end else None
-        players = {s["id"] for s in plays if s["mode"] == "device" and s["play_count"] and s["reading_count"]}
+        players = {s["id"] for s in plays if s["mode"] in BOTH_MODES and s["play_count"] and s["reading_count"]}
         if start:  # what a player had counted by then isn't new, though no log says when it was played
             for source in plays:
                 earlier = _before_the_logs(store, source, None, start) if source["id"] in players else None

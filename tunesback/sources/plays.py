@@ -140,6 +140,16 @@ def sync_history(store, source_id: int, newer, older, progress=lambda text: None
     return max(new, 0)  # cleaning up a duplicate stored by an older version isn't a negative listen
 
 
+def match_log(store, source_id: int, plays: list[Play]) -> int:
+    """After storing a log that's read whole each time: replace the listens that are in it under another
+    name now, or at another time (this computer's time zone changed). Ones it no longer has are kept.
+    Returns how many were replaced."""
+    from ..library import play_key
+    seen = {(p.played_at, play_key(p)) for p in plays}
+    logged = {p.clock for p in plays if p.clock is not None}
+    return _match_service(store, source_id, seen, logged, -2**62, 2**62, remove_gone=False)
+
+
 def _match_service(store, source_id: int, seen: set[tuple[int, str]], logged: set[int], start: int, end: int,
                    remove_gone: bool) -> int:
     """After a fetch that covered start..end (inclusive) completely: remove the stored listens

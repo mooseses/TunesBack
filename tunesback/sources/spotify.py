@@ -36,6 +36,14 @@ def _wanted(name: str) -> bool:
     return bool(_EXTENDED.search(base) or _ACCOUNT.search(base))
 
 
+def is_history(path: str) -> bool:
+    """Whether a file is one of a download's, by its name."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            return any(map(_wanted, archive.namelist()))
+    return _wanted(path)
+
+
 def _documents(path: str) -> Iterator[tuple[str, bytes]]:
     """(name, contents) of every history file in a zip, a folder or a single file."""
     if os.path.isdir(path):

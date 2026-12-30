@@ -32,8 +32,8 @@ from ..cards.themes import THEMES
 from ..library import LibraryStore, ReadingResult, play_key
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
-from ..recap import build_recap, is_counter, server_name, source_name
-from ..sources import foobar2000, http, itunes_xml, lastfm, plex, rockbox, spotify
+from ..recap import NAMES, build_recap, is_counter, server_name, source_name
+from ..sources import foobar2000, http, itunes_xml, lastfm, others, plex, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
 from ..sources.listenbrainz import ListenBrainz
@@ -98,7 +98,7 @@ class Api:
 
     ACTIONS = frozenset({
         "state", "update_settings", "open_logs", "open_website", "open_url", "pick_folder", "pick_file", "progress", "cancel",
-        "catalog", "discover", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
+        "catalog", "discover", "look_at_library", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
         "missing_drives", "connect_drive",
         "add_account", "plex_sign_in", "plex_servers", "connect_plex", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
@@ -232,7 +232,8 @@ class Api:
         if self.window is None:
             return {"path": None, "unsupported": True}
         types = {"spotify": ("Spotify data (*.zip;*.json)",),
-                 "foobar2000": ("Playback statistics (*.xml)",)}.get(kind, ("Library exports (*.xml)",))
+                 "foobar2000": ("Playback statistics (*.xml)",),
+                 "others": ("All files (*.*)",)}.get(kind, ("Library exports (*.xml)",))
         return {"path": self.window.pick_file(types)}
 
     # --- set-up and library readings ---
@@ -248,6 +249,9 @@ class Api:
                  "note": " ".join(filter(None, [p.target, p.version])) or None, "logs": list(p.logs)}
                 for p in rockbox.discover()
             ]}
+        if kind == "others":
+            return {"candidates": [{"path": c.path, "kind": "library", "app": c.app, "name": others.APPS[c.app].name}
+                                   for c in others.discover()]}
         if root is not None:
             root = os.path.expanduser(root.strip())
             if not os.path.isdir(root):
@@ -258,12 +262,78 @@ class Api:
             for c in itunes_xml.discover(root)
         ]}
 
-    def add_library(self, path: str, location: str = "local", kind: str = "itunes") -> dict:
-        """Remember a library (file or folder of exports, or a player) and take its first reading."""
+    def look_at_library(self, path: str, person: Optional[str] = None) -> dict:
+        """What's in another app's file, before it's connected: a few songs, for the person to see that it was
+        read right, and who listened when it's a server's."""
+        path = os.path.expanduser((path or "").strip())
+        kind = self._itunes_kind(path)
+        if kind:
+            return {"app": kind, "name": NAMES[kind], "sure": True, "people": [], "songs": [], "listens": 0}
+        contents = self._contents(path, person)
+        kind = contents.layout.app
+        if contents.plays:
+            newest = sorted(contents.plays, key=lambda p: -p.played_at)[:5]
+            songs = [{"title": p.name, "artist": p.artist, "album": p.album, "at": p.played_at} for p in newest]
+        else:
+            tracks = contents.snapshot.tracks if contents.snapshot else []
+            most = sorted(tracks, key=lambda t: (-t.play_count, t.name.casefold()))[:5]
+            songs = [{"title": t.name, "artist": t.artist, "album": t.album, "plays": t.play_count} for t in most]
+        return {"app": kind, "name": source_name({"kind": kind, "path": path, "mode": "database"}), "sure": contents.layout.sure,
+                "people": [dataclasses.asdict(p) for p in contents.people], "songs": songs, "listens": len(contents.plays)}
+
+    def _itunes_kind(self, path: str) -> Optional[str]:
+        """Whose library this is, when it's in iTunes' format (MusicBee writes one too)."""
+        if not os.path.isfile(path):
+            raise UserError("Can't find that file. Is the drive connected?")
+        try:
+            return others.itunes_kind(path)
+        except OSError as e:
+            raise UserError(f"Can't open that file: {e}") from e
+
+    def _contents(self, path: str, person: Optional[str]) -> others.Contents:
+        try:
+            return others.read(others.newest(path), person)
+        except ValueError as e:
+            raise UserError(str(e)) from e
+        except OSError as e:
+            raise UserError(f"Can't open that file: {e}") from e
+
+    def _add_other(self, path: str, person: Optional[str]) -> dict:
+        """Connect another app's own file."""
+        kind = self._itunes_kind(path)
+        if kind:
+            return self.add_library(path, kind=kind)
+        path = others.newest(path)
+        contents = self._contents(path, person)
+        layout = contents.layout
+        if contents.people and contents.snapshot is None and not contents.plays:
+            raise UserError("Several people listen there. Choose whose plays to add.")
+        chosen = next((p for p in contents.people if p.id == person), contents.people[0] if contents.people else None)
+        source = self.store.source(self.store.add_source(layout.app, "database", path, "local")["id"])
+        before = source["options"].get("database") or {}
+        if chosen and before.get("person") not in (None, chosen.id):
+            raise UserError(f"{source_name(source)} is connected for {before['listener']} already. Remove it on the Services "
+                            f"page first, to have {chosen.name}'s plays instead.")
+        self.store.set_options(source["id"], database={
+            "person": chosen.id if chosen else None, "listener": chosen.name if chosen else None,
+            # An app TunesBack knows can change its tables: it's looked at anew each time.
+            "layout": dataclasses.asdict(layout) if layout.app == others.OTHER else None})
+        results = self.store.read_database(source["id"], contents)
+        self.settings.update({"setup_done": True})
+        tracks = contents.snapshot.tracks if contents.snapshot else []
+        return {"source": self._source_json(source["id"]), "listens": sum(r.plays for r in results),
+                "readings": sum(1 for r in results if r.reading), "tracks": len(tracks) or None,
+                "plays": sum(t.play_count for t in tracks) or None}
+
+    def add_library(self, path: str, location: str = "local", kind: str = "itunes", person: Optional[str] = None) -> dict:
+        """Remember a library (file or folder of exports, a player, or another app's file) and take its
+        first reading. `person`: whose plays, from a server that several people use."""
         path = os.path.expanduser((path or "").strip())
         if kind == "rockbox":
             return self._add_player(path)
-        if kind not in ("itunes", "foobar2000"):
+        if kind == "others":
+            return self._add_other(path, person)
+        if kind not in ("itunes", "musicbee", "foobar2000"):
             raise UserError("Unknown kind of library.")
         location = "network" if location == "network" else "local"
         fmt = foobar2000 if kind == "foobar2000" else itunes_xml
@@ -281,7 +351,7 @@ class Api:
             if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
                 raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
                                 "Library → Playback Statistics → Export statistics.")
-            if kind == "itunes" and not itunes_xml.is_library_export(header):
+            if kind != "foobar2000" and not itunes_xml.is_library_export(header):
                 raise UserError("That file isn't an iTunes or Apple Music library export.")
             mode = "file"
         else:
@@ -367,7 +437,8 @@ class Api:
 
     def missing_drives(self) -> dict:
         """The drives the libraries' songs are on that aren't connected, so their covers are missing."""
-        missing = [drive for source in self.store.sources() if source["mode"] in ("file", "folder")
+        missing = [drive for source in self.store.sources() if source["mode"] in ("file", "folder", "database")
+                   and not (source["kind"] in others.APPS and others.APPS[source["kind"]].server)
                    for drive in drives.missing(self.store.song_locations(source["id"]))]
         return {"drives": [dataclasses.asdict(drive) for drive in dict.fromkeys(missing)]}
 
@@ -614,6 +685,7 @@ class Api:
         options = source.get("options") or {}
         out["server"] = server_name(source)
         out["player"] = options.get("player")
+        out["person"] = (options.get("database") or {}).get("listener")
         out["undated"] = options.get("undated") or 0
         sync = options.get("sync") or {}
         out["complete"] = sync.get("complete", True) if source.get("mode") == "account" else True
