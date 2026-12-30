@@ -5,6 +5,7 @@ The other tests check TunesBack against stand-ins written from documentation and
 the real thing and compare what TunesBack reads with what was actually played:
 
 - rockbox: Rockbox's own simulator, built from its source, playing songs on a pretend iPod.
+- listenbrainz: a release of ListenBrainz's server, in Docker, sent a history as scrobblers do.
 
 They need more than `pip install` and take a while, so each one is skipped unless it's asked for
 by name: TUNESBACK_REAL=rockbox pytest tests/real (several: rockbox,plex). The "Real services"
