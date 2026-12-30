@@ -5,7 +5,7 @@
 
 **The replay statistics for the rest of us.**
 
-A Wrapped-style recap for iTunes and Apple Music libraries, foobar2000, Rockbox players, Last.fm,
+A Wrapped-style recap for iTunes and Apple Music libraries, foobar2000, Rockbox players, Plex, Last.fm,
 ListenBrainz and Spotify, worked out entirely on your computer.
 
 [![Latest release](https://img.shields.io/github/v/release/mooseses/TunesBack?include_prereleases&label=download)](https://github.com/mooseses/TunesBack/releases)
@@ -29,8 +29,8 @@ Spotify has Wrapped and Apple Music has Replay. But if you keep your own music l
 or spread your listening over several apps, nobody tells you what your year sounded like.
 
 TunesBack does. Point it at your iTunes or Apple Music library, foobar2000's playback statistics, a Rockbox
-player, your Last.fm or ListenBrainz profile, or your Spotify history download, and it shows your top songs, artists, albums and genres, when you listen, which era
-your music comes from, and turns it all into cards you can share. Use one source or combine them without counting the
+player, your Plex server, your Last.fm or ListenBrainz profile, or your Spotify history download, and it shows
+your top songs, artists, albums and genres, when you listen, which era your music comes from, and turns it all into cards you can share. Use one source or combine them without counting the
 same listen twice.
 
 ## Download
@@ -144,6 +144,12 @@ corrected or listens deleted on Last.fm. Your profile's recent listening must be
 
 **ListenBrainz.** Just your user name. Syncs work the same way as Last.fm's.
 
+**Plex.** Sign in on Plex's own page and choose your server. TunesBack reads the music you played from it, in
+Plexamp or any other Plex app, with the time of each play. It has to be a server you own, and only your own plays
+are read, not those of the people you share it with. Plays that Plex only counted ("Mark as played", or from
+before the server kept a history) have no date, so they're left out, and TunesBack says how many there are. The
+sign-in is kept on your computer; Plex lists it under *Settings → Authorized Devices*, where you can end it.
+
 TunesBack only reads from these services: it never scrobbles, edits or deletes anything on your accounts.
 
 **Spotify.** In [Spotify's privacy settings](https://www.spotify.com/account/privacy/), request your **Extended
@@ -176,7 +182,7 @@ that aren't in your library, listening time uses an average length and is marked
 
 ### New finds
 
-- **Last.fm, ListenBrainz and Spotify:** a song whose first play ever falls in the period. **Discoveries** do
+- **Last.fm, ListenBrainz, Plex and Spotify:** a song whose first play ever falls in the period. **Discoveries** do
   the same for artists, once there's at least a month of history before the period.
 - **iTunes, foobar2000 and a Rockbox database:** a song added to your library during the period and played. TunesBack matches songs between readings by
   iTunes' **Persistent ID**, which survives renaming, moving and re-tagging; if IDs changed (a rebuilt
@@ -238,10 +244,10 @@ tunesback --browser --debug             # in a browser tab, with detailed loggin
 pyinstaller packaging/tunesback.spec    # the app, in dist/
 ```
 
-No Last.fm, ListenBrainz or Spotify account, or no Rockbox player? `python -m tests.fake_app` runs TunesBack
+No Last.fm, ListenBrainz or Spotify account, Plex server or Rockbox player? `python -m tests.fake_app` runs TunesBack
 against fake services in a throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes
 library and a fake Rockbox player on its own; use "demo" as the Last.fm and ListenBrainz user name, and the
-Spotify folder and foobar2000 export it prints. `tests/test_e2e.py` clicks through the same
+Spotify folder and foobar2000 export it prints. Signing in to Plex works by itself after a moment. `tests/test_e2e.py` clicks through the same
 thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
 
 `tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
@@ -256,7 +262,7 @@ random histories (Hypothesis), checking that every listen counts once and that n
 
 ```
 tunesback/
-  sources/     iTunes libraries, foobar2000 statistics, Rockbox players; Last.fm, ListenBrainz and Spotify listens
+  sources/     iTunes libraries, foobar2000 statistics, Rockbox players; Last.fm, ListenBrainz, Plex and Spotify listens
   library.py   TunesBack's store: library readings and every listen (SQLite)
   recap.py     a report from any mix of sources over a period
   stats/       period activity, rankings, Listening Age, when you listen

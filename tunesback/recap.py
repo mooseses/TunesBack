@@ -13,12 +13,18 @@ from .stats.report import Report, report_from_activity
 
 COUNTER_MODES = ("file", "folder")
 NAMES = {"itunes": "iTunes", "lastfm": "Last.fm", "listenbrainz": "ListenBrainz", "spotify": "Spotify",
-         "foobar2000": "foobar2000", "rockbox": "Rockbox"}
+         "foobar2000": "foobar2000", "rockbox": "Rockbox", "plex": "Plex"}
 
 
 def source_name(source: dict) -> str:
     name = NAMES.get(source["kind"], source["kind"])
-    return f"{name} ({source['path']})" if source["mode"] == "account" else name
+    account = server_name(source) or source["path"]
+    return f"{name} ({account})" if source["mode"] == "account" else name
+
+
+def server_name(source: dict) -> Optional[str]:
+    """What the person called their Plex server. (Its path is the number Plex knows it by.)"""
+    return ((source.get("options") or {}).get("plex") or {}).get("name")
 
 
 def is_counter(source: dict) -> bool:

@@ -11,6 +11,7 @@ Set-up then finds the test iTunes library and a Rockbox player on its own, and a
   ListenBrainz  "demo"
   Spotify       the folder printed below
   foobar2000    the statistics export printed below
+  Plex          signs in by itself after a moment; its server has the listens of 2022
 They hold one person's listening in 2024 and 2025: Spotify through 2024, Last.fm from March 2024,
 ListenBrainz alongside it from June 2025. Where they overlap, each listen should count once.
 DIR/fake_app.json says where everything is and how many listens each source has.
@@ -29,6 +30,7 @@ from PIL import Image
 
 from .conftest import track, write_library
 from .fakes import LASTFM_KEY, TEST_LIBRARY, fake_lastfm, fake_listenbrainz, listening, write_spotify_export
+from .fake_plex import FakePlex
 from .players import RockboxPlayer, Song, Statistic, touch, write_foobar_export, write_mp3
 
 USER = "demo"
@@ -37,6 +39,7 @@ START, END = datetime(2024, 1, 1, tzinfo=UTC), datetime(2025, 12, 31, tzinfo=UTC
 LASTFM_FROM = int(datetime(2024, 3, 1, tzinfo=UTC).timestamp())
 LISTENBRAINZ_FROM = int(datetime(2025, 6, 1, tzinfo=UTC).timestamp())
 SPOTIFY_UNTIL = int(datetime(2025, 1, 1, tzinfo=UTC).timestamp())
+PLEX_COUNTED = 12  # plays the Plex server has no date for
 
 
 def use_home(home: Path) -> None:
@@ -58,9 +61,10 @@ def prepare(home: Path) -> dict:
     spotify = write_spotify_export([l for l in listens if l.ts < SPOTIFY_UNTIL], home / "Downloads" / "Spotify Extended Streaming History")
     player, player_listens = prepare_player(home / "Players" / "IPOD")
     foobar, foobar_plays = prepare_foobar(home)
+    plex_listens = listening(400, START.replace(year=2022), START.replace(year=2023), seed=11)
     return {
         "player": player, "player_listens": player_listens, "foobar": foobar, "foobar_plays": foobar_plays,
-        "listens": listens,
+        "listens": listens, "plex": plex_listens,
         "lastfm": [l for l in listens if l.ts >= LASTFM_FROM],
         "listenbrainz": [l for l in listens if l.ts >= LISTENBRAINZ_FROM],
         "spotify": [l for l in listens if l.ts < SPOTIFY_UNTIL],
@@ -168,19 +172,25 @@ def main() -> None:
 
     lastfm_service = fake_lastfm(data["lastfm"])
     listenbrainz_service = fake_listenbrainz(data["listenbrainz"], user=USER)
-    from tunesback.sources import lastfm, listenbrainz, rockbox
+    fake_plex = FakePlex(data["plex"])
+    fake_plex.approves_after = 2
+    fake_plex.counted = {(data["plex"][0].name, data["plex"][0].artist, data["plex"][0].album): PLEX_COUNTED}
+    from tunesback.sources import lastfm, listenbrainz, plex, rockbox
 
     lastfm.API = lastfm_service.url
     rockbox._mount_points = lambda: [str(data["player"].root.parent / "USB STICK"), str(data["player"].root)]
     listenbrainz.API = listenbrainz_service.url
+    plex.PLEX_TV, plex.SIGN_IN_PAGE = fake_plex.tv.url, fake_plex.tv.url + "auth#?"
     os.environ["TUNESBACK_LASTFM_API_KEY"] = LASTFM_KEY
 
     info = {
         "home": str(home), "library": str(data["library"]), "spotify": str(data["spotify_path"]), "user": USER,
         "lastfm_url": lastfm_service.url, "listenbrainz_url": listenbrainz_service.url,
+        "plex_url": fake_plex.server.url,
         "plays": {"lastfm": len(data["lastfm"]), "listenbrainz": len(data["listenbrainz"]),
                   "spotify": len(data["spotify"]), "unique": len(data["listens"]),
-                  "rockbox": data["player_listens"], "foobar2000": data["foobar_plays"]},
+                  "rockbox": data["player_listens"], "foobar2000": data["foobar_plays"],
+                  "plex": len(data["plex"]), "plex_counted": PLEX_COUNTED},
         "player": str(data["player"].root), "foobar2000": str(data["foobar"]),
     }
     if args.nas:
@@ -193,6 +203,7 @@ def main() -> None:
   Spotify       {data['spotify_path']}: {info['plays']['spotify']} listens
   Rockbox       set-up finds {info['player']}: {info['plays']['rockbox']} listens (2023)
   foobar2000    {info['foobar2000']}: {info['plays']['foobar2000']} plays
+  Plex          {info['plays']['plex']} listens (2022)
   Together      {info['plays']['unique']} listens, each counted once""", flush=True)
 
     from tunesback.__main__ import main as tunesback

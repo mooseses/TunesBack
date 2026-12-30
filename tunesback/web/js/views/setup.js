@@ -211,7 +211,7 @@ export async function removeLibrary(s) {
 }
 
 function sourcesCard() {
-  const detail = (s) => s.mode === "account" ? `@${s.path}` : s.path;
+  const detail = (s) => s.server ?? (s.mode === "account" ? `@${s.path}` : s.path);
   return h("div.card",
     h("div.card-title", "Your music",
       h("div", { style: { display: "flex", gap: "8px" } },

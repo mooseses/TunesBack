@@ -7,7 +7,7 @@ sdk: org.freedesktop.Sdk
 command: tunesback
 finish-args:
   - --share=ipc
-  - --share=network  # Last.fm, ListenBrainz, album covers, update checks
+  - --share=network  # Last.fm, ListenBrainz, Plex, album covers, update checks
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri

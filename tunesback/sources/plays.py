@@ -29,8 +29,9 @@ class Play:
     genre: Optional[str] = None
     year: Optional[int] = None
     location: Optional[str] = None
-    # The time by the player's own clock, as its log has it: a clock with no time zone, so this names
-    # the listen for good, while played_at depends on the time zone this computer was in.
+    # The time in the source's own log, when played_at is worked out from it. This names the listen for
+    # good, while played_at depends on the time zone this computer was in (a player's clock has none), or
+    # on the length of the song's file (Plex notes when half of it was over).
     clock: Optional[int] = None
 
     @classmethod
@@ -77,8 +78,9 @@ def sync_history(store, source_id: int, newer, older, progress=lambda text: None
 
     Once a fetch has finished, the listens stored for the time it covered are
     made to match what the service sent: a listen renamed there is replaced
-    here, and (in the two weeks re-checked) one deleted there goes. Only the
-    local copy changes: nothing is ever sent to the service.
+    here, and (in the two weeks re-checked) one deleted there goes. A source
+    that sends its whole history each time (Plex) has renames followed in all
+    of it. Only the local copy changes: nothing is ever sent to the service.
     """
     from ..library import play_key  # the store's module imports this one
 
@@ -93,15 +95,18 @@ def sync_history(store, source_id: int, newer, older, progress=lambda text: None
         newest = state["newest"]
         after = newest - RECHECK_SECONDS
         until = max(int(time.time()), newest)
-        seen: set[tuple[int, str]] = set()
+        seen, logged = set(), set()  # what the service sent: (played_at, song), and the times in its own log
         for batch in newer(after):
             if stop():
                 raise Stopped
             new += store.add_plays(source_id, batch)
             seen.update((p.played_at, play_key(p)) for p in batch)
+            logged.update(p.clock for p in batch if p.clock is not None)
             newest = max(newest, max(p.played_at for p in batch))
             progress(f"{new:,} new listens…")
-        new -= _match_service(store, source_id, seen, after + 1, until, remove_gone=True)
+        new -= _match_service(store, source_id, seen, logged, after + 1, until, remove_gone=True)
+        if any(at <= after for at, _ in seen):
+            new -= _match_service(store, source_id, seen, logged, -2**62, after, remove_gone=False)
         # Only now: a catch-up that stopped half way must start over next time.
         state["newest"] = newest
         save()
@@ -115,12 +120,13 @@ def sync_history(store, source_id: int, newer, older, progress=lambda text: None
             save()
         before = state.get("oldest")
         until = before if before is not None else max(int(time.time()), state.get("newest") or 0)
-        seen = set()
+        seen, logged = set(), set()
         for batch in older(before):
             if stop():
                 raise Stopped
             new += store.add_plays(source_id, batch)
             seen.update((p.played_at, play_key(p)) for p in batch)
+            logged.update(p.clock for p in batch if p.clock is not None)
             low, high = min(p.played_at for p in batch), max(p.played_at for p in batch)
             state["oldest"] = low if state.get("oldest") is None else min(state["oldest"], low)
             state["newest"] = high if state.get("newest") is None else max(state["newest"], high)
@@ -128,23 +134,24 @@ def sync_history(store, source_id: int, newer, older, progress=lambda text: None
             progress(f"{new:,} listens so far, back to {_month(state['oldest'])}…")
         # An import that was stopped fetches the listen it stopped at again: if that was renamed
         # meanwhile, the old copy goes. (Deletions are only followed in the re-checked weeks.)
-        new -= _match_service(store, source_id, seen, -2**62, until, remove_gone=False)
+        new -= _match_service(store, source_id, seen, logged, -2**62, until, remove_gone=False)
         state["complete"] = True
         save()
     return max(new, 0)  # cleaning up a duplicate stored by an older version isn't a negative listen
 
 
-def _match_service(store, source_id: int, seen: set[tuple[int, str]], start: int, end: int,
+def _match_service(store, source_id: int, seen: set[tuple[int, str]], logged: set[int], start: int, end: int,
                    remove_gone: bool) -> int:
     """After a fetch that covered start..end (inclusive) completely: remove the stored listens
     in that time the service didn't send. Returns how many were replaced by a listen sent for
-    the same second (a rename, so not a new listen)."""
+    the same second, or with the same time in the service's log (a rename or a new length, so not
+    a new listen)."""
     stored = store.existing_plays(source_id, start, end)
-    stale = stored - seen
+    stale = stored.keys() - seen
     if not stale:
         return 0
     seconds = {at for at, _ in seen}
-    replaced = {s for s in stale if s[0] in seconds}
+    replaced = {s for s in stale if s[0] in seconds or stored[s] in logged}
     gone = stale - replaced
     remove = set(replaced)
     if gone and remove_gone:

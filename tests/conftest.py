@@ -8,6 +8,20 @@ FIXTURES = Path(__file__).parent / "fixtures"
 SAMPLE_LIBRARY = FIXTURES / "Test Library.xml"
 
 
+@pytest.fixture(autouse=True)
+def no_real_services(request, monkeypatch):
+    """A test that forgets its stand-in finds nobody there, rather than the real service."""
+    if "real" in request.path.parts:
+        return
+    from tunesback import updates
+    from tunesback.sources import lastfm, listenbrainz, plex
+    nobody = "http://127.0.0.1:9/"
+    monkeypatch.setattr(updates, "API", nobody.rstrip("/"))
+    monkeypatch.setattr(lastfm, "API", nobody)
+    monkeypatch.setattr(listenbrainz, "API", nobody)
+    monkeypatch.setattr(plex, "PLEX_TV", nobody)
+
+
 def track(track_id, name, artist="Artist", album="Album", plays=0, skips=0, **extra):
     attrs = {
         "Track ID": track_id,

@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS plays (
     played_at INTEGER NOT NULL,    -- when the listen started, Unix time (UTC)
     ms_played INTEGER,             -- how long, when the source says
     skipped INTEGER NOT NULL DEFAULT 0,
-    clock INTEGER,                 -- when, by a player's own clock (see Play.clock)
+    clock INTEGER,                 -- when, by the source's own log (see Play.clock)
     UNIQUE (source_id, played_at, track_id)
 );
 CREATE INDEX IF NOT EXISTS plays_by_time ON plays (source_id, played_at);
@@ -139,9 +139,14 @@ class LibraryStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
+        try:
+            path.chmod(0o600)  # what a source needs to sign in is in here
+        except OSError as e:
+            log.debug("Couldn't make %s private: %s", path, e)
         self._lock = threading.RLock()
         with self._lock, self._db:
             self._db.execute("PRAGMA foreign_keys = ON")
+            self._db.execute("PRAGMA secure_delete = ON")  # a sign-in that was removed doesn't linger in the file
             self._migrate()
             self._db.executescript(SCHEMA)
             self._date_listens_at_start()
@@ -194,10 +199,12 @@ class LibraryStore:
                 (source_id, kind, mode, path, location, _now()))
             return {**self._db.execute(find, (kind, path)).fetchone(), "new": True}
 
-    def _must_exist(self, source_id: int) -> None:
-        """For writes (inside their transaction): SourceRemoved when the source is gone."""
-        if self._db.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone() is None:
+    def _must_exist(self, source_id: int) -> sqlite3.Row:
+        """For writes (inside their transaction): the source's row, or SourceRemoved when it's gone."""
+        row = self._db.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        if row is None:
             raise SourceRemoved(source_id)
+        return row
 
     def sources(self) -> list[dict]:
         with self._lock:
@@ -214,6 +221,11 @@ class LibraryStore:
     def source(self, source_id: int) -> Optional[dict]:
         with self._lock:
             row = self._db.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return _with_options(row) if row else None
+
+    def find_source(self, kind: str, path: str) -> Optional[dict]:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM sources WHERE kind = ? AND path = ?", (kind, path)).fetchone()
         return _with_options(row) if row else None
 
     def set_path(self, source_id: int, path: str) -> None:
@@ -396,8 +408,7 @@ class LibraryStore:
         if not plays:
             return 0
         with self._lock, self._db:
-            self._must_exist(source_id)
-            if any(p.clock is not None for p in plays):
+            if self._must_exist(source_id)["mode"] == "device":
                 plays = self._not_logged_yet(source_id, plays)
             tracks: dict[str, Play] = {}
             for play in plays:  # each track's newest listen in the batch
@@ -477,13 +488,13 @@ class LibraryStore:
             return self._db.execute(query, (*ids, start if start is not None else -2**62,
                                             end if end is not None else 2**62)).fetchall()
 
-    def existing_plays(self, source_id: int, start: int, end: int) -> set[tuple[int, str]]:
-        """(played_at, track key) of stored listens with start <= played_at <= end."""
+    def existing_plays(self, source_id: int, start: int, end: int) -> dict[tuple[int, str], Optional[int]]:
+        """The stored listens with start <= played_at <= end: (played_at, track key), and their Play.clock."""
         with self._lock:
-            rows = self._db.execute("""SELECT p.played_at, t.key FROM plays p JOIN tracks t ON t.id = p.track_id
+            rows = self._db.execute("""SELECT p.played_at, t.key, p.clock FROM plays p JOIN tracks t ON t.id = p.track_id
                                        WHERE p.source_id = ? AND p.played_at BETWEEN ? AND ?""",
                                     (source_id, start, end)).fetchall()
-        return {(r[0], r[1]) for r in rows}
+        return {(r[0], r[1]): r[2] for r in rows}
 
     def remove_plays(self, source_id: int, plays: Iterable[tuple[int, str]]) -> int:
         """Delete stored listens, given as (played_at, track key), and the tracks left without

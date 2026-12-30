@@ -3,8 +3,8 @@
 //
 // After "Which music apps do you use?", each app you picked adds its own
 // steps: iTunes looks for the library on this computer or a network drive,
-// Last.fm and ListenBrainz ask for a user name, Spotify for its download,
-// foobar2000 for its exported statistics, Rockbox for the player's drive.
+// Last.fm and ListenBrainz ask for a user name, Plex to sign in on its own page
+// and which server to read, Spotify for its download, foobar2000 for its exported statistics, Rockbox for the player's drive.
 // If the songs of a library you added are on a drive that isn't connected, a
 // last step helps you connect it.
 
@@ -19,6 +19,7 @@ const STEPS_FOR = {
   itunes: ["location", "find", "history"],
   lastfm: ["lastfm"],
   listenbrainz: ["listenbrainz"],
+  plex: ["plex"],
   spotify: ["spotify"],
   foobar2000: ["foobar2000"],
   rockbox: ["rockbox"],
@@ -32,12 +33,14 @@ let flow = null;
 let onFinish = null;
 
 /**
- * Show set-up. `start: "apps"` skips the welcome, to connect more apps later.
+ * Show set-up. `start: "apps"` skips the welcome, to connect more apps later; an app's id
+ * goes straight to that one.
  */
 export function openOnboarding({ start = "welcome", finish, cancellable = false } = {}) {
   onFinish = finish;
+  const only = STEPS_FOR[start];
   flow = {
-    start, step: start, apps: new Set(state.sources.length ? [] : ["itunes"]), queue: [], location: "local", root: "", catalog: [], lastfmKey: true,
+    start, step: only?.[0] ?? start, apps: new Set(only ? [start] : state.sources.length ? [] : ["itunes"]), queue: only ?? [], location: "local", root: "", catalog: [], lastfmKey: true,
     lastfmKeyUrl: "", search: "idle", candidates: [], selected: null, reading: null, error: null, imported: null,
     accounts: {}, added: [], cancellable, drives: null, driveView: null,
   };
@@ -68,7 +71,7 @@ function cancel() {
   if (flow.added.length) onFinish?.();
 }
 
-const order = () => [...(flow.start === "apps" ? [] : ["welcome"]), "apps", ...flow.queue, "done"];
+const order = () => [...(flow.start === "welcome" ? ["welcome"] : []), "apps", ...flow.queue, "done"];
 
 async function go(step) {
   if (step === "done" && await drivesToConnect()) step = "drive";
@@ -113,7 +116,7 @@ const previous = () => order()[order().indexOf(flow.step) - 1] ?? "apps";
 
 function show(direction = "forward") {
   const body = { welcome, apps, location, find, history, lastfm: () => account("lastfm"),
-    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, drive, done }[flow.step]();
+    listenbrainz: () => account("listenbrainz"), plex, spotify, foobar2000: foobar, rockbox: player, drive, done }[flow.step]();
   const page = h(`div.oobe-step.enter-${direction}`, body);
   const dots = ["apps", ...flow.queue];
   const progress = dots.length > 1 && dots.includes(flow.step) && h("div.oobe-progress", { "aria-label": `Step ${dots.indexOf(flow.step) + 1} of ${dots.length}` },
@@ -414,13 +417,40 @@ const ACCOUNTS = {
   },
 };
 
-function account(kind) {
-  const info = ACCOUNTS[kind];
-  const a = (flow.accounts[kind] ||= { status: "form", username: "", apiKey: "", error: null, result: null, stage: "" });
+/** Import the history of an account being connected (by `connect`), following how far it gets. */
+async function importAccount(kind, name, a, connect) {
+  a.status = "syncing";
+  a.error = null;
+  a.stage = "";
+  show("none");
+  const poll = setInterval(async () => {
+    const p = await call("progress", { channel: "sync" });
+    if (p.running && p.stage && a.status === "syncing" && a.stage !== "Stopping…") {
+      a.stage = p.stage;
+      const line = root.querySelector(".oobe-stage");
+      if (line) line.textContent = p.stage;
+    }
+  }, 400);
+  const result = await connect();
+  clearInterval(poll);
+  if (!result.error && result.problems?.length && !result.source.play_count) result.error = result.problems[0].error;
+  if (result.error) {
+    a.status = "form";
+    a.error = result.error;
+  } else {
+    a.status = "done";
+    a.result = result;
+    flow.added.push(`${number(result.source.play_count)} listens from ${name}`);
+  }
+  if (flow.step === kind) show("none");
+}
+
+/** The import under way, or how it went; null before it starts. */
+function accountImport(kind, name, a) {
   if (a.status === "syncing") {
     return h("div.oobe-center",
       h("div.spinner.oobe-spinner"),
-      h("h2.oobe-heading", `Importing your ${info.name} history…`),
+      h("h2.oobe-heading", `Importing your ${name} history…`),
       h("p.oobe-sub.oobe-stage", a.stage || "Connecting…"),
       h("p.oobe-fine", "Long histories take a few minutes. You can stop at any time: TunesBack keeps what it has and carries on next time."),
       h("button.btn", { onclick: () => { a.stage = "Stopping…"; call("cancel", { channel: "sync" }); show("none"); } }, "Stop for now"));
@@ -435,8 +465,22 @@ function account(kind) {
       h("p.oobe-sub", r.stopped || !r.source.complete
         ? "TunesBack will fetch the rest of your history the next time it opens."
         : "New listens are fetched each time you open TunesBack."),
+      r.source.undated > 0 && h("p.oobe-fine", undatedNote(r.source.undated)),
       h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, "Continue", icon("arrow")));
   }
+  return null;
+}
+
+/** Plays Plex's library counted that aren't in its history. */
+export const undatedNote = (count) => count === 1
+  ? "One more play has no date: Plex only counted it, so it can't be in a recap."
+  : `${number(count)} more plays have no date: Plex only counted them, so they can't be in a recap.`;
+
+function account(kind) {
+  const info = ACCOUNTS[kind];
+  const a = (flow.accounts[kind] ||= { status: "form", username: "", apiKey: "", error: null, result: null, stage: "" });
+  const underWay = accountImport(kind, info.name, a);
+  if (underWay) return underWay;
   const needsKey = kind === "lastfm" && !flow.lastfmKey;
   const user = h("input.input", {
     id: `oobe-${kind}-user`, type: "text", value: a.username, placeholder: info.placeholder, spellcheck: "false",
@@ -448,32 +492,8 @@ function account(kind) {
     oninput: (e) => { a.apiKey = e.target.value; update(); },
   });
   const connect = h("button.btn.btn-primary", {
-    onclick: async () => {
-      a.status = "syncing";
-      a.error = null;
-      a.stage = "";
-      show("none");
-      const poll = setInterval(async () => {
-        const p = await call("progress", { channel: "sync" });
-        if (p.running && p.stage && a.status === "syncing" && a.stage !== "Stopping…") {
-          a.stage = p.stage;
-          const line = root.querySelector(".oobe-stage");
-          if (line) line.textContent = p.stage;
-        }
-      }, 400);
-      const result = await call("add_account", { kind, username: a.username, api_key: needsKey ? a.apiKey : null });
-      clearInterval(poll);
-      if (!result.error && result.problems?.length && !result.source.play_count) result.error = result.problems[0].error;
-      if (result.error) {
-        a.status = "form";
-        a.error = result.error;
-      } else {
-        a.status = "done";
-        a.result = result;
-        flow.added.push(`${number(result.source.play_count)} listens from ${info.name}`);
-      }
-      if (flow.step === kind) show("none");
-    },
+    onclick: () => importAccount(kind, info.name, a,
+      () => call("add_account", { kind, username: a.username, api_key: needsKey ? a.apiKey : null })),
   }, "Connect");
   const update = () => { connect.disabled = !a.username.trim() || (needsKey && !a.apiKey.trim()); };
   update();
@@ -501,6 +521,76 @@ function openLink(event, url) {
   if (!state.info.desktop) return;
   event.preventDefault();
   call("open_url", { url });
+}
+
+// ---------- Plex ----------
+
+function plex() {
+  const a = (flow.accounts.plex ||= { status: "form", url: "", servers: [], selected: null, error: null, result: null, stage: "" });
+  const underWay = accountImport("plex", "Plex", a);
+  if (underWay) return underWay;
+  const use = (server) => importAccount("plex", "Plex", a, () => call("connect_plex", { server }));
+  const openPage = () => (state.info.desktop ? call("open_url", { url: a.url }) : window.open(a.url, "_blank", "noreferrer"));
+
+  // Plex's page can't come back to TunesBack, so TunesBack keeps asking until the person has said yes there.
+  const signIn = async () => {
+    const attempt = a.attempt = {};
+    const current = () => a.attempt === attempt && flow.accounts.plex === a && !root.hidden;
+    const settle = (changes) => {
+      Object.assign(a, changes);
+      if (flow.step === "plex") show("none");
+    };
+    settle({ status: "waiting", error: null });
+    const started = await call("plex_sign_in");
+    if (!current()) return;
+    if (started.error) return settle({ status: "form", error: started.error });
+    a.url = started.url;
+    openPage();
+    while (current()) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (!current()) return;
+      const r = await call("plex_servers");
+      if (!current()) return;
+      if (r.waiting) continue;
+      a.attempt = null;
+      if (r.error) return settle({ status: "form", error: r.error });
+      if (r.servers.length === 1) return use(r.servers[0].id);
+      settle({ status: "servers", servers: r.servers, selected: (r.servers.find((s) => s.online) ?? r.servers[0]).id });
+    }
+  };
+
+  if (a.status === "waiting") {
+    return h("div.oobe-center",
+      h("div.oobe-radar", h("span"), h("span"), h("span"), icon("external")),
+      h("h2.oobe-heading", "Continue in your browser"),
+      h("p.oobe-sub", "Plex's own page is open there. Sign in and allow TunesBack, then come back here."),
+      h("div.oobe-footer-group.oobe-cta",
+        h("button.btn.btn-ghost", { onclick: () => { a.attempt = null; a.status = "form"; show("none"); } }, "Cancel"),
+        h("button.btn", { onclick: openPage }, icon("external"), "Open the page again")));
+  }
+  if (a.status === "servers") {
+    return [
+      h("h2.oobe-heading", "Which server has your music?"),
+      h("p.oobe-sub", "TunesBack reads what you played from it. You can add another one later."),
+      h("div.oobe-candidates", a.servers.map((s) => {
+        const card = h(`button.oobe-candidate${a.selected === s.id ? ".picked" : ""}`, { type: "button" },
+          h("span.oobe-radio"),
+          h("span.oobe-candidate-text", h("b", s.name), h("small", s.online ? "Online" : "Offline")));
+        card.addEventListener("click", () => { a.selected = s.id; show("none"); });
+        return card;
+      })),
+      footer(back(), h("button.btn.btn-primary", { onclick: () => use(a.selected) }, "Use this server")),
+    ];
+  }
+  return [
+    h("h2.oobe-heading", "Connect Plex"),
+    h("p.oobe-sub", "TunesBack reads the music you played from your own Plex server, Plexamp included, every song with the time you played it. It never changes anything there."),
+    serviceNote("plex"),
+    a.error && h("p.oobe-result.error", a.error),
+    footer(back(), h("div.oobe-footer-group",
+      h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
+      h("button.btn.btn-primary", { onclick: signIn }, "Sign in with Plex", icon("external")))),
+  ];
 }
 
 // ---------- Spotify ----------

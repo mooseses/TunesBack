@@ -1,6 +1,6 @@
 """Syncing online accounts, checked against many made-up histories (with Hypothesis).
 
-Each test runs against the fake Last.fm and the fake ListenBrainz (tests/fakes.py), with pages of
+Each test runs against the fake Last.fm, ListenBrainz and Plex (tests/fakes.py, fake_plex.py), with pages of
 five listens so that paging, stopping and resuming are exercised by small histories. The rules:
 
 - A sync stores exactly the account's history, and syncing again changes nothing.
@@ -21,11 +21,12 @@ import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from tunesback.library import LibraryStore
-from tunesback.sources import http, lastfm, listenbrainz
+from tunesback.sources import http, lastfm, listenbrainz, plex
 from tunesback.sources.lastfm import LastFm
 from tunesback.sources.listenbrainz import ListenBrainz
 from tunesback.sources.plays import SourceError, Stopped, sync_history
 
+from .fake_plex import SERVER_ID, SERVER_TOKEN, FakePlex
 from .fakes import LASTFM_KEY, Listen, delete, edit, fake_lastfm, fake_listenbrainz
 
 SONGS = [("Song A", "Artist 1", "Album X"), ("Song B", "Artist 1", "Album X"), ("Song C", "Artist 2", "Album Y"),
@@ -45,6 +46,7 @@ PROPERTY = settings(max_examples=40, deadline=None, suppress_health_check=[Healt
 def small_pages(monkeypatch):
     monkeypatch.setattr(lastfm, "PAGE_SIZE", 5)
     monkeypatch.setattr(listenbrainz, "PAGE_SIZE", 5)
+    monkeypatch.setattr(plex, "PAGE_SIZE", 5)
 
     def wait(self, seconds):  # no pauses between requests or retries
         if self.stop():
@@ -61,6 +63,13 @@ class Account:
         if kind == "lastfm":
             self.service = fake_lastfm(self.listens)
             self.client = LastFm("demo", LASTFM_KEY, base_url=self.service.url)
+        elif kind == "plex":
+            self.fake = FakePlex(self.listens)
+            self.fake.tv.close()  # plex.tv is only needed to sign in, or when the server moves
+            self.service = self.fake.server
+            address = self.service.url.rstrip("/")
+            self.client = plex.Plex({"id": SERVER_ID, "name": "Attic", "client": "tests", "account_token": "", "token": SERVER_TOKEN,
+                                     "addresses": [address], "address": address})
         else:
             self.service = fake_listenbrainz(self.listens, user="demo")
             self.client = ListenBrainz("demo", base_url=self.service.url)
@@ -70,7 +79,7 @@ class Account:
         self.service.faults.clear()
 
 
-@pytest.fixture(params=["lastfm", "listenbrainz"])
+@pytest.fixture(params=["lastfm", "listenbrainz", "plex"])
 def account(request):
     a = Account(request.param)
     yield a
@@ -250,7 +259,8 @@ def test_a_listen_renamed_during_a_stopped_import_is_stored_once(account):
 
 def test_changes_older_than_two_weeks_wait_for_a_full_sync(account):
     """Only the last two weeks are checked again on every sync. Resetting the sync (in the developer
-    tools) fetches everything again, which picks up older corrections but not older deletions."""
+    tools) fetches everything again, which picks up older corrections but not older deletions.
+    (Plex's server is the person's own, and near: its whole history is read every time.)"""
     account.reset([Listen(START, *SONGS[0], 200_000), Listen(START + 30 * DAY, *SONGS[1], 200_000),
                    Listen(START + 30 * DAY + 60, *SONGS[2], 200_000)])
     store, sid = new_store()
@@ -258,7 +268,7 @@ def test_changes_older_than_two_weeks_wait_for_a_full_sync(account):
     old = expected(account.listens)
     edit(account.listens, START, name="Song A (Remastered)")
     sync(store, sid, account)
-    assert stored(store, sid) == old
+    assert stored(store, sid) == (expected(account.listens) if account.kind == "plex" else old)
     store.set_options(sid, sync={})
     sync(store, sid, account)
     assert stored(store, sid) == expected(account.listens)
@@ -271,6 +281,9 @@ def answers_nothing(account):
     if account.kind == "lastfm":
         empty = {"recenttracks": {"track": [], "@attr": {"page": "1", "totalPages": "0", "total": "0"}}}
         account.service.faults.append(lambda path, q: (200, empty) if "from" in q else None)
+    elif account.kind == "plex":
+        empty = {"MediaContainer": {"size": 0, "totalSize": 0, "offset": 0}}
+        account.service.faults.append(lambda path, q: (200, empty) if path.endswith("/history/all") else None)
     else:
         empty = {"payload": {"count": 0, "listens": [], "user_id": "demo"}}
         account.service.faults.append(lambda path, q: (200, empty) if "min_ts" in q else None)

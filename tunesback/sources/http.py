@@ -2,6 +2,7 @@
 patient with hiccups (retries with backoff) and clear when it gives up."""
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import logging
@@ -12,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from typing import Callable, Optional
 
 import certifi
@@ -38,13 +40,14 @@ def ssl_context() -> ssl.SSLContext:
 
 class Client:
     def __init__(self, base_url: str, name: str, min_interval: float = 0.25, timeout: float = 25,
-                 retries: int = 5, stop: Callable[[], bool] = lambda: False):
+                 retries: int = 5, stop: Callable[[], bool] = lambda: False, headers: Optional[dict] = None):
         self.base_url = base_url
         self.name = name  # for messages: "Couldn't reach Last.fm"
         self.min_interval = min_interval
         self.timeout = timeout
         self.retries = retries
         self.stop = stop
+        self.headers = {"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})}
         self._last = 0.0
         self._lock = threading.Lock()
         self._context = ssl_context() if base_url.startswith("https") else None
@@ -99,10 +102,13 @@ class Client:
             self._wait(1.5)
         if SIMULATE["offline"]:
             return None, None, None
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        request = urllib.request.Request(url, headers=self.headers)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout, context=self._context) as response:
-                return response.status, _json(response.read()), None
+                data = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    data = gzip.decompress(data)
+                return response.status, _json(data), None
         except urllib.error.HTTPError as e:
             retry_after = e.headers.get("Retry-After") or e.headers.get("X-RateLimit-Reset-In")
             try:
@@ -114,7 +120,7 @@ class Client:
             except (OSError, http.client.HTTPException):  # cut off half way: the status says enough
                 body = None
             return e.code, body, wait
-        except (OSError, http.client.HTTPException) as e:  # no connection, or one cut off half way
+        except (OSError, EOFError, zlib.error, http.client.HTTPException) as e:  # no connection, or one cut off half way
             log.info("%s: %s", self.name, e)
             return None, None, None
 

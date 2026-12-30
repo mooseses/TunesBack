@@ -676,6 +676,8 @@ h1, h2, h3, p { margin: 0; }
 .service-live, .dev-live { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
 .service-error { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(198, 40, 40, 0.08); color: var(--danger); font-size: 14px; }
 .service-error .icon { flex: none; margin-top: 2px; width: 16px; height: 16px; }
+.service-error .btn { flex: none; margin: -3px 0 -3px auto; }
+.service-undated { margin: 0; font-size: 14px; }
 .service-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
 .service-stat { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); min-width: 0; }
 .service-stat b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

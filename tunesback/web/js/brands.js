@@ -26,7 +26,7 @@ const SVG = {
   lastfm: () => '<rect width="24" height="24" rx="6" fill="#D51007"/><path fill="#fff" transform="translate(3 3) scale(0.75)" d="' + PATHS.lastfm + '"/>',
   // Green on black, as Spotify shows its icon.
   spotify: () => '<circle cx="12" cy="12" r="11.2" fill="#000"/><path fill="#1ED760" d="' + PATHS.spotify + '"/>',
-  plexamp: () => '<rect width="24" height="24" rx="6" fill="#1F1F1F"/><path fill="#EBAF00" transform="translate(4 4) scale(0.667)" d="' + PATHS.plex + '"/>',
+  plex: () => '<rect width="24" height="24" rx="6" fill="#1F1F1F"/><path fill="#EBAF00" transform="translate(4 4) scale(0.667)" d="' + PATHS.plex + '"/>',
   jellyfin: () => TILE + '<path fill="#00A4DC" transform="translate(3.5 3.5) scale(0.708)" d="' + PATHS.jellyfin + '"/>',
   foobar2000: () => TILE + '<path fill="#000" transform="translate(4 4) scale(0.667)" d="' + PATHS.foobar2000 + '"/>',
   listenbrainz: () => TILE + '<g transform="translate(4.6 3.75) scale(0.55)">'

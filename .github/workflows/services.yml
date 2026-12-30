@@ -73,3 +73,23 @@ jobs:
         run: pytest -v -s tests/real/test_listenbrainz.py
         env:
           TUNESBACK_REAL: listenbrainz
+
+  plex:
+    # The official server on its own, and the start of a sign-in on plex.tv (the rest takes a person).
+    name: Plex
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          pip install -e . pytest
+      - name: Play songs on a server and read its history
+        run: pytest -v -s tests/real/test_plex.py
+        env:
+          TUNESBACK_REAL: plex,plex.tv

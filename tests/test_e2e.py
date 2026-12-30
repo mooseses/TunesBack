@@ -356,7 +356,7 @@ def test_connect_more_apps_from_services(page):
 
     assert [name for name, logo in tiles.evaluate_all(LOGOS) if not logo] == []
     soon = [t.is_disabled() for t in tiles.all()]
-    assert soon == [False] * 6 + [True] * 6  # the ones you can connect are at the top
+    assert soon == [False] * 7 + [True] * 5  # the ones you can connect are at the top
 
     # Nothing is picked for you, and you can see what's connected already.
     expect(page.locator(".oobe-tile.picked")).to_have_count(0)
@@ -465,6 +465,60 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     foobar = cards.filter(has_text="foobar2000 statistics")
     assert count(foobar.locator(".service-stat", has_text="Plays").inner_text()) == info["plays"]["foobar2000"]
     page.shot("11-services")
+    assert not page.problems, page.problems
+
+
+def test_sign_in_to_plex(page, app):
+    _, info = app
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="services"]').click()
+    page.get_by_role("button", name="Connect more…").click()
+    page.locator(".oobe-tile", has_text="Plex").click()
+    page.get_by_role("button", name="Continue").click()
+    page.shot("12-plex")
+    with page.context.expect_page() as popup:
+        page.get_by_role("button", name="Sign in with Plex").click()
+    expect(popup.value.locator("h1")).to_have_text("A pretend Plex sign-in page")
+    assert "code=longcode" in popup.value.url
+    expect(page.locator(".oobe-heading")).to_have_text("Continue in your browser")
+    page.shot("13-plex-waiting")
+    popup.value.close()
+
+    # It carries on by itself: there's one server, so nothing to choose.
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["plex"]
+    expect(page.locator(".oobe-fine")).to_contain_text(f"{info['plays']['plex_counted']} more plays have no date")
+    page.shot("14-plex-done")
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="See my stats").click()
+
+    page.locator('.nav-item[data-view="services"]').click()
+    card = page.locator(".service-card", has_text="Attic")
+    assert count(card.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["plex"]
+    expect(card.locator(".service-undated")).to_contain_text("12 more plays have no date")
+    card.scroll_into_view_if_needed()
+    page.shot("15-plex-service")
+    assert not page.problems, page.problems
+
+
+def test_choose_between_plex_servers(page):
+    """The screens for more than one server, and for a sign-in that stopped working."""
+    expect = sync_api.expect
+    page.route("**/api/plex_servers", lambda route: route.fulfill(json={"servers": [
+        {"id": "a", "name": "Attic", "online": False}, {"id": "b", "name": "Cabin", "online": True}]}))
+    page.route("**/api/connect_plex", lambda route: route.fulfill(json={"error": f"Asked for {route.request.post_data_json['server']}"}))
+    page.evaluate("""async () => (await import("/js/app.js")).state.openSetup({ start: "plex", cancellable: true })""")
+    with page.context.expect_page() as popup:
+        page.get_by_role("button", name="Sign in with Plex").click()
+    popup.value.close()
+    expect(page.locator(".oobe-candidate.picked")).to_contain_text("Cabin")  # the one that's on
+    page.shot("16-plex-servers")
+    page.locator(".oobe-candidate", has_text="Attic").click()
+    page.get_by_role("button", name="Use this server").click()
+    expect(page.locator(".oobe-result.error")).to_have_text("Asked for a")
+    page.unroute("**/api/plex_servers")
+    page.unroute("**/api/connect_plex")
+    page.get_by_role("button", name="Close set-up").click()
     assert not page.problems, page.problems
 
 

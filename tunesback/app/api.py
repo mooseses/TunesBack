@@ -13,6 +13,7 @@ import platform
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict, deque
 from io import BytesIO
 from pathlib import Path
@@ -31,11 +32,12 @@ from ..cards.themes import THEMES
 from ..library import LibraryStore, ReadingResult, play_key
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
-from ..recap import build_recap, is_counter, source_name
-from ..sources import foobar2000, http, itunes_xml, lastfm, rockbox, spotify
+from ..recap import build_recap, is_counter, server_name, source_name
+from ..sources import foobar2000, http, itunes_xml, lastfm, plex, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
 from ..sources.listenbrainz import ListenBrainz
+from ..sources.plex import Plex
 from ..sources.plays import Play, SourceError, SourceRemoved, Stopped, sync_history
 from ..stats.report import Report, build_report
 from . import connect, devtools, launch
@@ -80,9 +82,11 @@ class Api:
         self._progress = {"analysis": {"running": False, "stage": ""}, "sync": {"running": False, "stage": ""}}
         self._cancel = {"analysis": threading.Event(), "sync": threading.Event()}
         self._sync_lock = threading.Lock()
+        self._plex_sign_in: Optional[dict] = None  # the one under way: {"account", "code", "servers"}
         self._thumb_dir = thumbnail_dir or cache_dir() / "thumbnails"
         self._thumbs = ThumbnailCache(cache_dir=self._thumb_dir)
         artwork.REMOTE_CACHE = self._thumb_dir.parent / "covers"
+        artwork.PRIVATE_COVER = self._plex_cover
         self._store_path = store_path or data_dir() / "library.sqlite"
         self._calls: deque = deque(maxlen=200)  # recent API calls, for the Dev space
         self._render_times: deque = deque(maxlen=60)
@@ -96,7 +100,7 @@ class Api:
         "state", "update_settings", "open_logs", "open_website", "open_url", "pick_folder", "pick_file", "progress", "cancel",
         "catalog", "discover", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
         "missing_drives", "connect_drive",
-        "add_account", "import_history", "sync_sources", "set_lastfm_key",
+        "add_account", "plex_sign_in", "plex_servers", "connect_plex", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
         "window_set_controls_visible", "window_sidebar", "window_toggle_sidebar", "window_theme_changed", "reset_all", "check_updates",
         "analyze", "artwork", "card_options", "cards", "save_cards", "restart",
@@ -163,8 +167,8 @@ class Api:
         launch.open_url(WEBSITE)
         return {"ok": True}
 
-    # Pages the interface may open in the system browser (help for setting up sources).
-    LINK_HOSTS = ("www.last.fm", "www.spotify.com", "listenbrainz.org", "github.com")
+    # Pages the interface may open in the system browser (help for setting up sources, and Plex's sign-in page).
+    LINK_HOSTS = ("www.last.fm", "www.spotify.com", "listenbrainz.org", "github.com", "app.plex.tv", "www.plex.tv")
 
     def open_url(self, url: str) -> dict:
         parts = urlsplit(str(url))
@@ -404,6 +408,11 @@ class Api:
             return LastFm(source["path"], key, stop=stop)
         if source["kind"] == "listenbrainz":
             return ListenBrainz(source["path"], stop=stop)
+        if source["kind"] == "plex":
+            def remember(connection: dict) -> None:
+                self.store.set_options(source["id"], plex=connection)
+                self._look_for_covers_again()
+            return Plex(source["options"]["plex"], stop=stop, remember=remember)
         raise UserError("That source can't be synced.")
 
     def add_account(self, kind: str, username: str, api_key: Optional[str] = None) -> dict:
@@ -424,11 +433,65 @@ class Api:
         if kind == "lastfm" and api_key and not lastfm.bundled_key():
             self.settings.update({"lastfm_api_key": api_key})
         source = self.store.add_source(kind, "account", account["name"], "online")
+        return {"expected": account["plays"], **self._first_sync(source["id"], account["name"])}
+
+    def _first_sync(self, source_id: int, name: str) -> dict:
         self.settings.update({"setup_done": True})
-        result = self.sync_sources(source_id=source["id"], keep_stop=True)
-        if self.store.source(source["id"]) is None:
-            raise UserError(f"{account['name']} was removed before its import finished.")
-        return {"source": self._source_json(source["id"]), "expected": account["plays"], **result}
+        result = self.sync_sources(source_id=source_id, keep_stop=True)
+        if self.store.source(source_id) is None:
+            raise UserError(f"{name} was removed before its import finished.")
+        return {"source": self._source_json(source_id), **result}
+
+    # Connecting Plex takes three steps, as the person signs in on Plex's own page in between.
+
+    def plex_sign_in(self) -> dict:
+        """Start signing in: returns the page where the person does it."""
+        known = next((s["options"].get("plex") for s in self.store.sources() if s["kind"] == "plex"), None) or {}
+        client = known.get("client") or (self._plex_sign_in or {}).get("client") or str(uuid.uuid4())
+        try:
+            code, page = plex.Account(client).new_code()
+        except SourceError as e:
+            raise UserError(str(e)) from e
+        self._plex_sign_in = {"client": client, "code": code, "token": None, "servers": []}
+        return {"url": page}
+
+    def plex_servers(self) -> dict:
+        """The servers to choose from, once the person has signed in; "waiting" until then."""
+        signing_in = self._plex_sign_in
+        if signing_in is None:
+            raise UserError("Sign in with Plex first.")
+        try:
+            token = signing_in["token"] or plex.Account(signing_in["client"]).token(signing_in["code"])
+            if token is None:
+                return {"waiting": True}
+            signing_in["token"] = token
+            signing_in["servers"] = plex.Account(signing_in["client"], token).servers()
+        except SourceError as e:
+            raise UserError(str(e)) from e
+        if not signing_in["servers"]:
+            raise UserError("This Plex account has no server of its own. TunesBack reads what you played from a "
+                            "server you own: one that's shared with you only shows its history to its owner.")
+        return {"servers": [{"id": s.id, "name": s.name, "online": s.online} for s in signing_in["servers"]]}
+
+    def connect_plex(self, server: str) -> dict:
+        """Read the history of one of those servers."""
+        signing_in = self._plex_sign_in or {}
+        chosen = next((s for s in signing_in.get("servers", []) if s.id == server), None)
+        if chosen is None:
+            raise UserError("Sign in with Plex first.")
+        self._cancel["sync"].clear()
+        try:
+            connection = plex.connect(chosen, signing_in["client"], signing_in["token"])
+        except SourceError as e:
+            raise UserError(str(e)) from e
+        source = self.store.add_source("plex", "account", chosen.id, "online")
+        self.store.set_options(source["id"], plex=connection)
+        self._look_for_covers_again()
+        return self._first_sync(source["id"], chosen.name)
+
+    def _plex_cover(self, location: str) -> Optional[tuple[str, dict[str, str]]]:
+        source = self.store.find_source("plex", location[len("plex://"):].partition("/")[0])
+        return plex.cover_request(source["options"]["plex"], location) if source else None
 
     def import_history(self, path: str, kind: str = "spotify") -> dict:
         """Import a downloaded listening history (Spotify)."""
@@ -481,6 +544,8 @@ class Api:
                                              "sync", f"{name}: {text}", source=sid),
                                          stop=self._cancel["sync"].is_set)
                     new += found
+                    if source["kind"] == "plex":
+                        self.store.set_options(source["id"], undated=service.undated)
                 except Stopped:
                     # What was fetched before the stop is kept.
                     stopped = True
@@ -546,8 +611,10 @@ class Api:
                                           "play_count", "first_play", "last_play")}
         out["name"] = source_name(source) if source else None
         out["counter"] = is_counter(source) if source else False
-        out["player"] = (source.get("options") or {}).get("player")
         options = source.get("options") or {}
+        out["server"] = server_name(source)
+        out["player"] = options.get("player")
+        out["undated"] = options.get("undated") or 0
         sync = options.get("sync") or {}
         out["complete"] = sync.get("complete", True) if source.get("mode") == "account" else True
         out["synced_back_to"] = sync.get("oldest")

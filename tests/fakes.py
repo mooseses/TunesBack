@@ -33,9 +33,12 @@ class FakeService:
 
     `faults` are checked before the handler: each is a function (path, query) -> (status, body),
     or None to let the request through. `fail()` adds the common ones.
+
+    `posts` are the paths that take a POST (signing in to Plex starts with one). The handler finds
+    X-Plex-… headers in its query too: Plex takes them either way.
     """
 
-    def __init__(self, handler: Callable[[str, dict], tuple]):
+    def __init__(self, handler: Callable[[str, dict], tuple], posts: tuple[str, ...] = ()):
         service = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -46,6 +49,7 @@ class FakeService:
                 url = urlsplit(self.path)
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 service.requests.append((url.path, query))
+                query = {**query, **{k: v for k, v in self.headers.items() if k.startswith("X-Plex-")}}
                 answer = next((a for a in (f(url.path, query) for f in list(service.faults)) if a), None)
                 status, body = answer or handler(url.path, query)
                 if isinstance(body, bytes):
@@ -69,13 +73,16 @@ class FakeService:
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
-            do_POST = do_PUT = do_PATCH = do_DELETE = refuse
+            def do_POST(self):
+                self.do_GET() if urlsplit(self.path).path in posts else self.refuse()
+
+            do_PUT = do_PATCH = do_DELETE = refuse
 
         self.requests: list = []
         self.writes: list = []  # (method, path, body) of every request that wasn't a GET
         self.faults: list[Callable[[str, dict], Optional[tuple]]] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
 
     def fail(self, status: int, body=None, times: int = 1,
