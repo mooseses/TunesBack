@@ -819,7 +819,7 @@ function player() {
   }
   return [
     h("h2.oobe-heading", p.error ? "That didn't work" : "Plug in your player"),
-    h("p.oobe-sub", p.error || "Connect your iPod or other Rockbox player to this computer. TunesBack finds it by itself."),
+    h("p.oobe-sub", p.error || "Connect your iPod or other Rockbox player, and TunesBack finds it by itself."),
     h("p.oobe-looking", h("span.spinner.small"), "Looking for it…"),
     h("details.oobe-help", { open: !!p.error },
       h("summary", "Plugged in, but nothing happens?"),
