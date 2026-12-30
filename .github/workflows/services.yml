@@ -97,16 +97,16 @@ jobs:
   others:
     # The apps behind "Others", each one played with, then its own file read.
     name: Others (${{ matrix.app }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.on || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - {app: strawberry, packages: strawberry}
           - {app: clementine, packages: clementine}
-          - {app: rhythmbox, packages: rhythmbox}
+          - {app: rhythmbox, packages: rhythmbox rhythmbox-plugins}
           - {app: kodi, packages: kodi}
-          - {app: elisa, packages: elisa}
+          - {app: elisa, packages: elisa, on: ubuntu-24.04}  # 26.04's crashes as it starts
           - {app: navidrome, packages: ""}  # these two run in Docker
           - {app: jellyfin, packages: ""}
     steps:
