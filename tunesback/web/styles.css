@@ -556,6 +556,8 @@ h1, h2, h3, p { margin: 0; }
 .oobe-candidates { display: flex; flex-direction: column; gap: 10px; }
 .oobe-candidate-text { display: flex; flex-direction: column; min-width: 0; }
 .oobe-candidate-text small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oobe-looking { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.oobe-help :is(.oobe-options, .folder-row) { margin-top: 12px; }
 .oobe-songs { list-style: none; margin: 0; padding: 4px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .oobe-songs li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
 .oobe-songs li + li { border-top: 1px solid var(--border); }

@@ -467,6 +467,43 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     assert not page.problems, page.problems
 
 
+def test_plugging_in_a_player(page):
+    """With no player connected, set-up keeps looking, and moves on by itself when there's one."""
+    expect = sync_api.expect
+    connected, asked = [], []
+
+    def discover(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(json={"candidates": connected})
+
+    page.route("**/api/discover", discover)
+    page.evaluate("""async () => (await import("/js/app.js")).state.openSetup({ start: "rockbox", cancellable: true })""")
+    heading = page.locator(".oobe-heading")
+    expect(heading).to_have_text("Plug in your player")
+    expect(page.locator(".oobe-looking")).to_contain_text("Looking for it")
+    page.shot("08b-plug-in")
+
+    # Looking again leaves the page alone: what's typed and opened stays.
+    path, help_ = page.get_by_label("Player drive"), page.locator(".oobe-help", has_text="nothing happens?")
+    help_.locator("summary").click()
+    path.fill("/media/me/IPO")
+    before = len(asked)
+    page.wait_for_timeout(4500)
+    assert len(asked) > before and all(a == {"kind": "rockbox"} for a in asked)
+    expect(path).to_have_value("/media/me/IPO")
+    expect(help_).to_have_attribute("open", "")
+
+    connected.append({"path": "/media/me/IPOD", "kind": "player", "note": "ipodvideo 4.0", "logs": ["playback"]})
+    expect(heading).to_have_text("We found your player")
+    expect(page.locator(".oobe-candidate.picked")).to_contain_text("ipodvideo 4.0")
+    page.get_by_role("button", name="Close set-up").click()
+    before = len(asked)
+    page.wait_for_timeout(2500)
+    assert len(asked) == before  # it doesn't go on looking behind your back
+    page.unroute("**/api/discover")
+    assert not page.problems, page.problems
+
+
 def test_sign_in_to_plex(page, app):
     _, info = app
     expect = sync_api.expect

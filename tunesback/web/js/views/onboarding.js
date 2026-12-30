@@ -712,6 +712,21 @@ function foobar() {
 
 // ---------- Rockbox ----------
 
+/** Look again every other second until a player is plugged in, while this step waits for one. */
+async function lookForPlayer(p) {
+  if (p.looking) return;
+  p.looking = true;
+  while (flow.accounts.rockbox === p && p.status !== "done" && !root.hidden) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (flow.accounts.rockbox !== p || flow.step !== "rockbox" || p.status !== "form" || root.hidden) continue;
+    const r = await call("discover", { kind: "rockbox" });
+    if (!r.candidates?.length || p.status !== "form") continue;
+    Object.assign(p, { status: "found", players: r.candidates, selected: r.candidates[0].path, error: null });
+    if (flow.step === "rockbox") show("none");
+  }
+  p.looking = false;
+}
+
 const RECORDS = { playback: "Playback log", scrobbler: "Scrobbler log", database: "Database" };
 
 function player() {
@@ -723,6 +738,7 @@ function player() {
       p.selected = p.players[0]?.path ?? null;
       p.status = p.players.length ? "found" : "form";
       if (flow.step === "rockbox") show("none");
+      if (p.status === "form") lookForPlayer(p);
     });
   }
   if (p.status === "searching") {
@@ -766,7 +782,7 @@ function player() {
     }
     if (flow.step === "rockbox") show("none");
   };
-  const help = h("details.oobe-help", { open: p.status === "form" },
+  const help = h("details.oobe-help",
     h("summary", "What does TunesBack read?"),
     h("ul",
       h("li", h("b", "The playback log"), " (Rockbox 4): Settings → Playback Settings → Logging. Every track you play, with its time."),
@@ -802,13 +818,18 @@ function player() {
     ];
   }
   return [
-    h("h2.oobe-heading", p.error ? "That didn't work" : "Connect your player"),
-    h("p.oobe-sub", p.error || "TunesBack couldn't see a Rockbox player. Plug it in and search again, or choose its drive."),
-    manual,
+    h("h2.oobe-heading", p.error ? "That didn't work" : "Plug in your player"),
+    h("p.oobe-sub", p.error || "Connect your iPod or other Rockbox player to this computer. TunesBack finds it by itself."),
+    h("p.oobe-looking", h("span.spinner.small"), "Looking for it…"),
+    h("details.oobe-help", { open: !!p.error },
+      h("summary", "Plugged in, but nothing happens?"),
+      h("ul",
+        h("li", "If the player only charges, unplug it, then plug it in again without pressing any of its buttons."),
+        h("li", "In Rockbox, Settings → General Settings → System → USB Mode shouldn't be “Charge Only”."),
+        h("li", "Its drive has to show up on this computer. Choose it here if TunesBack doesn't notice it:")),
+      manual),
     help,
-    footer(back(), h("div.oobe-footer-group",
-      h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
-      again)),
+    footer(back(), h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
   ];
 }
 
