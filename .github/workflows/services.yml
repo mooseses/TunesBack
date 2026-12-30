@@ -94,6 +94,24 @@ jobs:
         env:
           TUNESBACK_REAL: plex,plex.tv
 
+  lastfm:
+    # The real Last.fm. With no LASTFM_API_KEY secret, only what it says to a wrong key.
+    name: Last.fm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: pip install -e . pytest
+      - name: Read a public history
+        run: pytest -v -rs tests/real/test_lastfm.py
+        env:
+          TUNESBACK_REAL: lastfm
+          TUNESBACK_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+
   others:
     # The apps behind "Others", each one played with, then its own file read.
     name: Others (${{ matrix.app }})

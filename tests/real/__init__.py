@@ -8,6 +8,7 @@ the real thing and compare what TunesBack reads with what was actually played:
 - listenbrainz: a release of ListenBrainz's server, in Docker, sent a history as scrobblers do.
 - plex: the official Plex Media Server, in Docker, playing music and a film.
 - plex.tv: the real plex.tv, asked for a code to sign in with.
+- lastfm: the real Last.fm, reading a public history (with an API key; see test_lastfm.py).
 - strawberry, clementine, rhythmbox, kodi, elisa: the apps, from Ubuntu's packages, on a screen that
   isn't there; navidrome and jellyfin in Docker. Each plays a few songs, then its file is read.
 

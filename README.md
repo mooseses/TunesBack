@@ -272,7 +272,8 @@ aren't music libraries at all, which `tests/test_others.py` makes sure are turne
 
 `tests/real/` has no stand-ins: Rockbox's simulator, ListenBrainz's own server, the official Plex server,
 Strawberry, Clementine, Rhythmbox, Kodi, Elisa, Navidrome and Jellyfin play real files, and TunesBack has to agree
-with them about what was played. The **Real services** workflow runs them every night and before each release.
+with them about what was played. The **Real services** workflow runs them every night and before each release,
+along with a public history read from Last.fm itself (when there's a `LASTFM_API_KEY` secret).
 
 ```
 tunesback/

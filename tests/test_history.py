@@ -241,6 +241,35 @@ def test_spotifys_two_downloads_count_each_listen_once(api, tmp_path, order):
     assert result["new"] >= 0
 
 
+@pytest.mark.parametrize("name", [
+    "Spotify Extended Streaming History/Streaming_History_Audio_2013-2015_0.json", "MyData/Streaming_History_Audio_2025.json",
+    "MyData/endsong_0.json", "MyData/endsong_12.json",  # what an Extended history had until 2023
+    "MyData/StreamingHistory0.json", "Spotify Account Data/StreamingHistory_music_0.json"])
+def test_every_name_spotify_has_given_its_files(api, tmp_path, name):
+    account, extended = spotify_downloads(tmp_path, SPOTIFY_LISTENS[:40])
+    contents = next((account if "StreamingHistory" in name else extended).iterdir()).read_bytes()
+    archive = tmp_path / "my_spotify_data.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("MyData/ReadMeFirst_ExtendedStreamingHistory.pdf", b"%PDF-1.4")
+        z.writestr("MyData/Streaming_History_Video_2024.json", "[]")
+        z.writestr(name, contents)
+    assert api.call("import_history", {"path": str(archive)})["new"] == 40
+
+
+def test_a_spotify_download_zipped_again_on_a_mac(api, tmp_path):
+    """macOS puts a "._" file beside each one, in the zip or on a drive that isn't a Mac's: not JSON."""
+    _, extended = spotify_downloads(tmp_path / "Spotify", SPOTIFY_LISTENS)
+    [history] = extended.iterdir()
+    apple_double = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        "
+    archive = tmp_path / "Spotify.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.write(history, f"Spotify/{history.name}")
+        z.writestr(f"__MACOSX/Spotify/._{history.name}", apple_double)
+    assert api.call("import_history", {"path": str(archive)})["new"] == len(SPOTIFY_LISTENS)
+    (extended / f"._{history.name}").write_bytes(apple_double)
+    assert api.call("import_history", {"path": str(extended)})["plays"] == len(SPOTIFY_LISTENS)
+
+
 def test_spotifys_two_downloads_in_one_folder(api, tmp_path):
     spotify_downloads(tmp_path / "Spotify", SPOTIFY_LISTENS)
     result = api.call("import_history", {"path": str(tmp_path / "Spotify")})
