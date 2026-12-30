@@ -36,7 +36,10 @@ class Server:
         media.chmod(0o755)  # Plex runs as a user of its own
         subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
         _docker("run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:32400", "-e", "ALLOWED_NETWORKS=0.0.0.0/0",
-                "--dns", "127.0.0.1",  # finds nobody: online, it looks the songs up and changes their names
+                # Online, it looks the songs up and changes their names. Offline, it asks for a decoder for each
+                # of them, and waits five seconds for an answer: this one's a no, at once.
+                "--dns", "127.0.0.1", "--dns-opt", "timeout:1", "--dns-opt", "attempts:1",
+                "--add-host", "servers.plex.tv:127.0.0.1",
                 "-e", "TZ=UTC", "-v", f"{media.resolve()}:/media:ro", IMAGE)
         for _ in range(120):
             try:
@@ -71,7 +74,7 @@ class Server:
 
     def wait_for(self, section: str, items: int, films: bool = False) -> dict[str, dict]:
         """What's in a library, by title, once it's this many items."""
-        for _ in range(90):
+        for _ in range(180):
             found = self.items(section, films)
             if len(found) == items and all(t.get("duration") for t in found.values()):
                 return found
