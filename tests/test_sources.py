@@ -9,13 +9,13 @@ import pytest
 
 from tunesback.cards import selftest
 from tunesback.library import LibraryStore
-from tunesback.sources import http, spotify
+from tunesback.sources import http, listenbrainz, spotify
 from tunesback.sources.catalog import CATALOG
 from tunesback.sources.lastfm import LastFm
 from tunesback.sources.listenbrainz import ListenBrainz
 from tunesback.sources.plays import SourceError, Stopped, sync_history
 
-from .fakes import fake_lastfm, fake_listenbrainz
+from .fakes import Listen, fake_lastfm, fake_listenbrainz
 
 
 @pytest.fixture(autouse=True)
@@ -159,6 +159,20 @@ def test_an_answer_cut_off_half_way_is_asked_for_again():
 
 
 # ---------- ListenBrainz ----------
+
+def test_listenbrainz_page_with_an_unreadable_listen_ending_mid_second(store, monkeypatch):
+    monkeypatch.setattr(listenbrainz, "PAGE_SIZE", 4)
+    t = 1_600_000_000
+    listens = [Listen(t + s, name, "Artist", "Album", 200_000)
+               for s, name in [(0, "A"), (1, ""), (2, "B"), (3, "C"), (3, "D")]]
+    service = fake_listenbrainz(listens)
+    try:
+        api = ListenBrainz("rob", base_url=service.url)
+        for walk in (api.newer(t - 1), api.older(None)):
+            assert {p.name for batch in walk for p in batch} == {"A", "B", "C", "D"}
+    finally:
+        service.close()
+
 
 def test_listenbrainz_sync(store):
     times = [1_600_000_000 + i * 300 for i in range(2500)]

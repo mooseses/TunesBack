@@ -32,10 +32,11 @@ SONGS = [("Song A", "Artist 1", "Album X"), ("Song B", "Artist 1", "Album X"), (
          ("Sóng D", "Artist 2", "Album Y"), ("Song E", "Artist 3", ""), ("Song F", "Artist 3", "Album Z")]
 START = 1_600_000_000
 
-# Histories of up to 30 listens, each at a second of its own, over about a day.
-histories = st.lists(st.tuples(st.integers(START, START + 100_000), st.integers(0, len(SONGS) - 1)),
-                     unique_by=lambda t: t[0], max_size=30).map(
-    lambda xs: [Listen(ts, *SONGS[i], 200_000) for ts, i in sorted(xs)])
+# Histories of up to 30 listens over about a day, some with up to 3 in the same second.
+histories = st.lists(st.tuples(st.integers(START, START + 100_000),
+                               st.lists(st.integers(0, len(SONGS) - 1), min_size=1, max_size=3, unique=True)),
+                     unique_by=lambda t: t[0], max_size=15).map(
+    lambda xs: [Listen(ts, *SONGS[i], 200_000) for ts, songs in sorted(xs) for i in songs])
 
 PROPERTY = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 

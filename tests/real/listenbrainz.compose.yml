@@ -1,0 +1,46 @@
+# The parts of ListenBrainz that store and serve listens: its web API and listen writer, with the
+# databases and the queue they use. (Left out: statistics, search, playlists, its website.)
+# The image is a ListenBrainz release: https://hub.docker.com/r/metabrainz/listenbrainz
+
+x-listenbrainz: &listenbrainz
+  image: "metabrainz/listenbrainz:${LISTENBRAINZ_TAG}"
+  entrypoint: ["bash", "-ec"]
+  depends_on:
+    db: {condition: service_healthy}
+    rabbitmq: {condition: service_healthy}
+    redis: {condition: service_started}
+
+services:
+  db:
+    image: postgres:14
+    command: postgres -F
+    environment: {POSTGRES_PASSWORD: postgres}
+    tmpfs: [/var/lib/postgresql/data]
+    networks: {default: {aliases: [lb_db]}}
+    healthcheck: {test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 1s, retries: 60}
+
+  redis:
+    image: redis:6.2.2
+
+  rabbitmq:
+    image: rabbitmq:3.8.16
+    healthcheck: {test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"], interval: 2s, timeout: 10s, retries: 60}
+
+  api:
+    <<: *listenbrainz
+    ports: ["127.0.0.1:${LISTENBRAINZ_PORT}:8103"]
+    command:
+      - |
+        cp listenbrainz/config.py.sample listenbrainz/config.py
+        python3 manage.py init_db --create-db
+        python3 manage.py init_listens_db --create-db --partitions 4
+        export FLASK_APP="listenbrainz.webserver:create_api_app()"
+        exec flask run -h 0.0.0.0 -p 8103
+
+  listen_writer:
+    <<: *listenbrainz
+    restart: on-failure  # until the api has made the databases
+    command:
+      - |
+        cp listenbrainz/config.py.sample listenbrainz/config.py
+        exec python3 -m listenbrainz.listen_writer.listen_writer
