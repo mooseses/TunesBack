@@ -76,11 +76,20 @@ class Server:
             if len(found) == items and all(t.get("duration") for t in found.values()):
                 return found
             time.sleep(1)
-        raise RuntimeError(f"Plex has {len(found)} items in library {section}, not {items}")
+        listed = [(t.get("title"), t.get("duration")) for t in self.listed(section, films)]
+        raise RuntimeError(f"Plex has {listed} in library {section}, not {items} items\n{self.scanner_log()}")
+
+    def scanner_log(self) -> str:
+        """The end of what Plex wrote while it looked through the folders."""
+        folder = "/config/Library/Application Support/Plex Media Server/Logs"
+        return subprocess.run(["docker", "exec", NAME, "sh", "-c", f'cd "{folder}" && tail -n 60 *Scanner*.log'],
+                              capture_output=True, text=True).stdout
+
+    def listed(self, section: str, films: bool = False) -> list[dict]:
+        return self.get(f"/library/sections/{section}/all", type=1 if films else 10)["MediaContainer"].get("Metadata", [])
 
     def items(self, section: str, films: bool = False) -> dict[str, dict]:
-        found = self.get(f"/library/sections/{section}/all", type=1 if films else 10)["MediaContainer"].get("Metadata", [])
-        return {t["title"]: t for t in found}
+        return {t["title"]: t for t in self.listed(section, films)}
 
     def rename(self, section: str, track: dict, title: str) -> None:
         self.request(f"/library/sections/{section}/all", "PUT",
