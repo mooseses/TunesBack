@@ -147,12 +147,10 @@ img { max-width: 100%; display: block; }
 .tile-logo { width: 44px; height: 44px; flex: none; display: grid; place-items: center; }
 .tile-logo svg { display: block; border-radius: 25%; }
 .tile[data-brand="spotify"] .tile-logo svg { border-radius: 50%; }
-.tile[data-brand="itunes"] .tile-logo svg, .tile[data-brand="jellyfin"] .tile-logo svg, .tile[data-brand="listenbrainz"] .tile-logo svg { box-shadow: 0 0 0 1px var(--border); }
+.tile[data-brand="itunes"] .tile-logo svg, .tile[data-brand="foobar2000"] .tile-logo svg, .tile[data-brand="listenbrainz"] .tile-logo svg { box-shadow: 0 0 0 1px var(--border); }
 .tile-text { display: flex; flex-direction: column; min-width: 0; }
 .tile-text b { font-size: 16px; }
 .tile-text small { color: var(--muted); font-size: 14px; }
-.tile.soon .tile-logo, .tile.soon b { opacity: 0.5; }
-.soon-pill { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
 
 /* Privacy */
 .privacy { align-items: center; text-align: center; }

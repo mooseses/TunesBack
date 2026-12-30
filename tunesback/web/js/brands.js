@@ -19,8 +19,8 @@ const PATHS = {
 
 const TILE = '<rect width="24" height="24" rx="6" fill="#fff"/>';
 /** A picture from assets/brands, `size` of the 24 units wide, in the middle. */
-const picture = (file, size) =>
-  `<image href="/assets/brands/${file}" x="${12 - size / 2}" y="${12 - size / 2}" width="${size}" height="${size}"/>`;
+const picture = (file, size) => // the website isn't at the top of its address, so from here
+  `<image href="${new URL(`../assets/brands/${file}`, import.meta.url)}" x="${12 - size / 2}" y="${12 - size / 2}" width="${size}" height="${size}"/>`;
 
 const FILE = '<rect width="24" height="24" rx="6" fill="var(--accent-soft)"/>'
   + '<g fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'

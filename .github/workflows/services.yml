@@ -124,7 +124,7 @@ jobs:
           - {app: clementine, packages: clementine}
           - {app: rhythmbox, packages: rhythmbox rhythmbox-plugins}
           - {app: kodi, packages: kodi}
-          - {app: elisa, packages: elisa, os: ubuntu-24.04}  # 26.04's crashes as it starts
+          - {app: elisa, packages: elisa libkf5filemetadata-bin, os: ubuntu-24.04}  # 26.04's crashes as it starts
           - {app: navidrome, packages: ""}  # these two run in Docker
           - {app: jellyfin, packages: ""}
     steps:
