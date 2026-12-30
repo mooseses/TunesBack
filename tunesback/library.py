@@ -579,6 +579,9 @@ class LibraryStore:
         with self._lock, self._db:
             deleted = self._db.execute("DELETE FROM plays WHERE source_id = ?", (source_id,)).rowcount
         self.set_options(source_id, sync={})
+        known = self.source(source_id)["options"].get("database")
+        if known:
+            self.set_options(source_id, database={**known, "stamp": None})
         return deleted
 
     def stats(self) -> dict:

@@ -12,6 +12,7 @@ Set-up then finds the test iTunes library and a Rockbox player on its own, and a
   Spotify       the folder printed below
   foobar2000    the statistics export printed below
   Plex          signs in by itself after a moment; its server has the listens of 2022
+  Others        finds Strawberry's library, and reads the two files printed below
 They hold one person's listening in 2024 and 2025: Spotify through 2024, Last.fm from March 2024,
 ListenBrainz alongside it from June 2025. Where they overlap, each listen should count once.
 DIR/fake_app.json says where everything is and how many listens each source has.
@@ -28,6 +29,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
+from . import databases
 from .conftest import track, write_library
 from .fakes import LASTFM_KEY, TEST_LIBRARY, fake_lastfm, fake_listenbrainz, listening, write_spotify_export
 from .fake_plex import FakePlex
@@ -61,6 +63,11 @@ def prepare(home: Path) -> dict:
     spotify = write_spotify_export([l for l in listens if l.ts < SPOTIFY_UNTIL], home / "Downloads" / "Spotify Extended Streaming History")
     player, player_listens = prepare_player(home / "Players" / "IPOD")
     foobar, foobar_plays = prepare_foobar(home)
+    others = {
+        "strawberry": databases.strawberry(home / ".local" / "share" / "strawberry" / "strawberry" / "strawberry.db"),
+        "elisa": databases.elisa(home / "Downloads" / "elisaDatabase.db"),
+        "navidrome": databases.navidrome(home / "Downloads" / "navidrome.db", others=[(databases.SONGS[0], 100)]),
+    }
     plex_listens = listening(400, START.replace(year=2022), START.replace(year=2023), seed=11)
     return {
         "player": player, "player_listens": player_listens, "foobar": foobar, "foobar_plays": foobar_plays,
@@ -70,6 +77,7 @@ def prepare(home: Path) -> dict:
         "spotify": [l for l in listens if l.ts < SPOTIFY_UNTIL],
         "library": library,
         "spotify_path": spotify,
+        "others": {app: str(path) for app, path in others.items()},
     }
 
 
@@ -191,7 +199,7 @@ def main() -> None:
                   "spotify": len(data["spotify"]), "unique": len(data["listens"]),
                   "rockbox": data["player_listens"], "foobar2000": data["foobar_plays"],
                   "plex": len(data["plex"]), "plex_counted": PLEX_COUNTED},
-        "player": str(data["player"].root), "foobar2000": str(data["foobar"]),
+        "player": str(data["player"].root), "foobar2000": str(data["foobar"]), "others": data["others"],
     }
     if args.nas:
         info["mounts"] = str(put_songs_on_a_nas(home, data["library"]))
@@ -204,6 +212,8 @@ def main() -> None:
   Rockbox       set-up finds {info['player']}: {info['plays']['rockbox']} listens (2023)
   foobar2000    {info['foobar2000']}: {info['plays']['foobar2000']} plays
   Plex          {info['plays']['plex']} listens (2022)
+  Others        set-up finds {info['others']['strawberry']};
+                also {info['others']['elisa']} and {info['others']['navidrome']}
   Together      {info['plays']['unique']} listens, each counted once""", flush=True)
 
     from tunesback.__main__ import main as tunesback

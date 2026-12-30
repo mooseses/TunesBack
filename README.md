@@ -157,6 +157,14 @@ streaming history** (it can take a few days), then choose the `.zip` Spotify sen
 data" download works too, with your last year. A listen counts from 30 seconds on, like on Spotify; podcasts
 and audiobooks are left out. Add a newer download to update.
 
+**Others.** For any app that keeps your songs and plays in a file. TunesBack looks in the usual places for
+Strawberry, Clementine, Rhythmbox, Kodi, MusicBee, MediaMonkey, Navidrome and Jellyfin; otherwise choose the file.
+It can also read apps it has never heard of: point it to a database, or an exported `.xml`, `.json` or `.csv`, and
+it works out which columns hold titles, artists and plays, then shows you a few songs to check before anything is
+added. On a server several people use, you say who you are. Apps that log each listen (Navidrome, MediaMonkey) show
+when you listened; the rest work like iTunes, with a reading whenever their file changes. TunesBack reads a copy
+and never touches the app's own file.
+
 The **Services** page shows every app you've connected and how it's doing: what's in a library or player and when
 it was last read, or an account's sync status, how much history is imported and its recent syncs. **Connect more…**
 adds another.
@@ -247,7 +255,7 @@ pyinstaller packaging/tunesback.spec    # the app, in dist/
 No Last.fm, ListenBrainz or Spotify account, Plex server or Rockbox player? `python -m tests.fake_app` runs TunesBack
 against fake services in a throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes
 library and a fake Rockbox player on its own; use "demo" as the Last.fm and ListenBrainz user name, and the
-Spotify folder and foobar2000 export it prints. Signing in to Plex works by itself after a moment. `tests/test_e2e.py` clicks through the same
+Spotify folder and foobar2000 export it prints. Signing in to Plex works by itself after a moment, and Others finds a Strawberry library. `tests/test_e2e.py` clicks through the same
 thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
 
 `tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
@@ -259,10 +267,16 @@ retagged or rebuilt library, covers that break. A known gap gets an `xfail(stric
 database in every version and byte order), and plays the scrobbler plugin and a desktop scrobbler.
 `tests/test_players.py` walks players through rotated, moved, uploaded and deleted logs, a rebuilt database and
 random histories (Hypothesis), checking that every listen counts once and that nothing on the player changes.
+`tests/databases.py` does the same for other apps' libraries, known and unknown, with a drawer of files that
+aren't music libraries at all, which `tests/test_others.py` makes sure are turned away.
+
+`tests/real/` has no stand-ins: Rockbox's simulator, ListenBrainz's own server, the official Plex server,
+Strawberry, Clementine, Rhythmbox, Kodi, Elisa, Navidrome and Jellyfin play real files, and TunesBack has to agree
+with them about what was played. The **Real services** workflow runs them every night and before each release.
 
 ```
 tunesback/
-  sources/     iTunes libraries, foobar2000 statistics, Rockbox players; Last.fm, ListenBrainz, Plex and Spotify listens
+  sources/     iTunes libraries, foobar2000 statistics, Rockbox players, other apps' files; Last.fm, ListenBrainz, Plex and Spotify listens
   library.py   TunesBack's store: library readings and every listen (SQLite)
   recap.py     a report from any mix of sources over a period
   stats/       period activity, rankings, Listening Age, when you listen
@@ -295,9 +309,9 @@ from the changelog and checksums. Pre-release versions are published as pre-rele
   and [Anton](https://github.com/googlefonts/AntonFont).
 - App and service logos from [Simple Icons](https://simpleicons.org/) (CC0); the ListenBrainz logo is by the
   [MetaBrainz Foundation](https://github.com/metabrainz/design-system) (CC BY-SA 4.0). The logos of
-  [Rockbox](https://github.com/Rockbox/rockbox), [MediaMonkey](https://github.com/mediamonkeyserver/mms) (both GPL-2.0+),
-  [Navidrome](https://github.com/navidrome/navidrome) and
-  [Strawberry](https://github.com/strawberrymusicplayer/strawberry) (both GPL-3.0) come from their own projects;
+  [Rockbox](https://github.com/Rockbox/rockbox), [MediaMonkey](https://github.com/mediamonkeyserver/mms), [Rhythmbox](https://gitlab.gnome.org/GNOME/rhythmbox)
+  (all GPL-2.0+), [Navidrome](https://github.com/navidrome/navidrome), [Clementine](https://github.com/clementine-player/Clementine)
+  and [Strawberry](https://github.com/strawberrymusicplayer/strawberry) (all GPL-3.0) come from their own projects;
   MusicBee's is [its own](https://www.getmusicbee.com/). The marks belong to their owners and only name the apps
   and services.
 

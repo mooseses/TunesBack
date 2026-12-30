@@ -8,7 +8,7 @@ import { isSyncing } from "./services.js";
 import { loadLibrary } from "./setup.js";
 
 const NAMES = { lastfm: "Last.fm", listenbrainz: "ListenBrainz", spotify: "Spotify", itunes: "iTunes", plex: "Plex" };
-const whose = (s) => s.server ?? `@${s.path}`;
+const whose = (s) => s.server ?? (s.mode === "account" ? `@${s.path}` : s.path);
 
 let info = null; // dev_info, loaded when the page opens
 let log = null; // dev_log
@@ -170,7 +170,7 @@ function accountsCard() {
   };
   return section("Imported listens", null,
     list.length ? h("div.dev-list", list.map((s) => h("div.dev-list-row",
-      h("div", h("b", NAMES[s.kind] || s.kind), h("small.muted", ` ${whose(s)} · #${s.id}`),
+      h("div", h("b", s.name), h("small.muted", ` ${whose(s)} · #${s.id}`),
         h("div.desc", `${number(s.play_count || 0)} listens`, s.mode === "account"
           ? ` · ${s.complete ? "history complete" : `back to ${s.synced_back_to ? new Date(s.synced_back_to * 1000).toISOString().slice(0, 10) : "?"}`}` : "")),
       h("div.dev-row",
@@ -179,7 +179,7 @@ function accountsCard() {
             "TunesBack forgets how far it got. The next sync fetches the whole history again; listens already stored aren't duplicated.", "Reset"),
         }, "Reset sync"),
         h("button.btn.btn-ghost", {
-          onclick: () => act("forget_plays", s, `Forget every listen from ${NAMES[s.kind]}?`,
+          onclick: () => act("forget_plays", s, `Forget every listen from ${s.name}?`,
             "The account stays connected. Its listens are deleted here and fetched again on the next sync.", "Forget listens"),
         }, icon("trash"), "Forget listens")))))
       : h("p.muted", "No online accounts or downloads yet."));

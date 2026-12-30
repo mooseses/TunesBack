@@ -193,16 +193,17 @@ function sourceStats(s) {
 /** What a source is called on the Library and Services pages. */
 export const sourceLabel = (s) => s.kind === "itunes" ? (s.mode === "folder" ? "iTunes exports" : "iTunes library")
   : s.kind === "foobar2000" ? (s.mode === "folder" ? "foobar2000 exports" : "foobar2000 statistics")
-    : s.kind === "rockbox" ? (s.player?.target ? `Rockbox · ${s.player.target}` : "Rockbox player") : s.name;
+    : s.kind === "rockbox" ? (s.player?.target ? `Rockbox · ${s.player.target}` : "Rockbox player")
+      : s.person ? `${s.name} · ${s.person}` : s.name;
 
 /** Read from a file or a player here, rather than synced or imported. */
-export const isReadable = (s) => s.counter || s.mode === "device";
+export const isReadable = (s) => s.counter || s.mode === "device" || s.mode === "database";
 
 /** Ask, then stop reading a library or player and forget what came from it. */
 export async function removeLibrary(s) {
   const ok = await confirmAction(`Remove ${sourceLabel(s)}?`, s.mode === "device"
     ? `TunesBack will stop reading the player and forget its listens and readings. Nothing on the player is touched.`
-    : `TunesBack will stop reading ${s.path} and forget its readings. Your music and the file itself aren't touched.`, "Remove");
+    : `TunesBack will stop reading ${s.path} and forget ${s.counter ? "its readings" : "the listens from it"}. Your music and the file itself aren't touched.`, "Remove");
   if (!ok) return;
   const r = await call("remove_library", { source_id: s.id });
   if (r.error) return toast(r.error, { error: true });
@@ -228,7 +229,7 @@ function sourcesCard() {
         isReadable(s) && h("button.btn.btn-ghost", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
         !isReadable(s) && h("button.btn.btn-ghost", { onclick: () => navigate("services") }, icon("cloud"), "Manage"),
         isReadable(s) && h("button.btn.btn-ghost", { onclick: () => removeLibrary(s) }, "Remove"))))
-      : h("div.empty", "Nothing here yet. Add your iTunes library, foobar2000, a Rockbox player, Last.fm, ListenBrainz or Spotify history."));
+      : h("div.empty", "Nothing here yet. Add your iTunes library, another music app, a Rockbox player, Last.fm, ListenBrainz, Plex or your Spotify history."));
 }
 
 function periodCard() {
@@ -338,8 +339,8 @@ function keepOrdered(changed, readings) {
 function readingsCard() {
   const readings = readingsFor(state.sources);
   const counters = new Set(readings.map((x) => x.source_id));
-  const NAMES = { itunes: "iTunes", foobar2000: "foobar2000", rockbox: "Rockbox" };
-  const where = (x) => (counters.size > 1 ? `${NAMES[x.kind] || x.kind} ` : "") +
+  const name = (x) => (x.kind === "itunes" ? "iTunes" : state.sources.find((s) => s.id === x.source_id)?.name);
+  const where = (x) => (counters.size > 1 ? `${name(x)} ` : "") +
     (x.mode === "folder" ? "exports" : x.mode === "device" ? "player" : "library");
   return h("div.card",
     h("div.card-title", "Readings", h("span.muted", "each one is a library's play counts at a point in time")),

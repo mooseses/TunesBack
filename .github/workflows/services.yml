@@ -93,3 +93,34 @@ jobs:
         run: pytest -v -s tests/real/test_plex.py
         env:
           TUNESBACK_REAL: plex,plex.tv
+
+  others:
+    # The apps behind "Others", each one played with, then its own file read.
+    name: Others (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: strawberry, packages: strawberry}
+          - {app: clementine, packages: clementine}
+          - {app: rhythmbox, packages: rhythmbox}
+          - {app: kodi, packages: kodi}
+          - {app: elisa, packages: elisa}
+          - {app: navidrome, packages: ""}  # these two run in Docker
+          - {app: jellyfin, packages: ""}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg ${{ matrix.packages != '' && format('xvfb dbus-daemon pulseaudio playerctl dconf-gsettings-backend libglib2.0-bin gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-plugins-base {0}', matrix.packages) || '' }}
+          pip install -e . pytest
+      - name: Listen with it and read its file
+        run: pytest -v -rs tests/real/test_others.py
+        env:
+          TUNESBACK_REAL: ${{ matrix.app }}

@@ -351,12 +351,11 @@ def test_connect_more_apps_from_services(page):
     page.locator('.nav-item[data-view="services"]').click()
     page.get_by_role("button", name="Connect more…").click()
     tiles = page.locator(".oobe-tile")
-    expect(tiles).to_have_count(12)
+    expect(tiles).to_have_count(8)
     page.shot("07-connect-more")
 
     assert [name for name, logo in tiles.evaluate_all(LOGOS) if not logo] == []
-    soon = [t.is_disabled() for t in tiles.all()]
-    assert soon == [False] * 7 + [True] * 5  # the ones you can connect are at the top
+    assert not any(t.is_disabled() for t in tiles.all())  # nothing's shown that can't be connected
 
     # Nothing is picked for you, and you can see what's connected already.
     expect(page.locator(".oobe-tile.picked")).to_have_count(0)
@@ -519,6 +518,77 @@ def test_choose_between_plex_servers(page):
     page.unroute("**/api/plex_servers")
     page.unroute("**/api/connect_plex")
     page.get_by_role("button", name="Close set-up").click()
+    assert not page.problems, page.problems
+
+
+def test_connect_apps_that_have_no_tile(page, app):
+    """Others: an app it finds, a file from one it has never heard of, and a server two people use."""
+    _, info = app
+    expect = sync_api.expect
+    heading, lead = page.locator(".oobe-heading"), page.locator(".oobe-lead")
+    page.locator('.nav-item[data-view="services"]').click()
+    before = page.locator(".service-card").count()
+    page.get_by_role("button", name="Connect more…").click()
+    page.locator(".oobe-tile", has_text="Others").click()
+    page.get_by_role("button", name="Continue").click()
+
+    # Strawberry is on this computer, and TunesBack knows how it keeps things.
+    expect(page.locator(".oobe-candidate")).to_have_count(1)
+    expect(page.locator(".oobe-candidate")).to_contain_text("Strawberry")
+    assert page.locator(".oobe-candidate").evaluate_all(LOGOS)[0][1]
+    page.shot("17-others-found")
+    page.get_by_role("button", name="Use this library").click()
+    expect(heading).to_have_text("Got it!")
+    expect(lead).to_have_text("6 songs and 28 plays")
+    page.shot("18-others-done")
+
+    # An app it doesn't know: it says what it made of the file, and does nothing until told that's right.
+    page.get_by_role("button", name="Add another app").click()
+    expect(page.locator(".oobe-candidate")).to_have_count(0)  # Strawberry is connected now
+    page.shot("19-others-file")
+    path, use = page.get_by_label("The app's file"), page.get_by_role("button", name="Use this", exact=True)
+    path.fill(info["others"]["elisa"])
+    use.click()
+    expect(heading).to_have_text("Does this look right?")
+    songs = page.locator(".oobe-songs li")
+    expect(songs).to_have_count(5)
+    expect(songs.first).to_contain_text("Airbag")
+    expect(songs.first).to_contain_text("Radiohead · OK Computer")
+    expect(songs.first).to_contain_text("12 plays")
+    page.shot("20-others-look")
+    page.get_by_role("button", name="No, go back").click()
+    path.fill(info["spotify"])
+    use.click()
+    expect(heading).to_have_text("That didn't work")
+    path.fill(info["others"]["elisa"])
+    use.click()
+    page.get_by_role("button", name="Yes, add it").click()
+    expect(heading).to_have_text("Got it!")
+
+    page.get_by_role("button", name="Add another app").click()
+    path.fill(info["others"]["navidrome"])
+    use.click()
+    expect(heading).to_have_text("Whose plays are these?")
+    page.shot("21-others-people")
+    page.get_by_role("button", name="Me 28 plays").click()
+    page.get_by_role("button", name="Continue").click()
+    expect(heading).to_have_text("Got it!")
+    assert count(lead.inner_text()) == 40
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator(".oobe-summary li")).to_have_count(3)
+    page.get_by_role("button", name="See my stats").click()
+
+    page.locator('.nav-item[data-view="services"]').click()
+    cards = page.locator(".service-card")
+    expect(cards).to_have_count(before + 3)
+    assert count(cards.filter(has_text="Strawberry").locator(".service-stat", has_text="Plays").inner_text()) == 28
+    assert count(cards.filter(has_text="Navidrome · Me").locator(".service-stat", has_text="Listens").inner_text()) == 40
+    expect(cards.filter(has_text="elisaDatabase.db")).to_contain_text("Up to date")
+    cards.filter(has_text="Navidrome").scroll_into_view_if_needed()
+    page.shot("22-others-services")
+    page.locator('.nav-item[data-view="setup"]').click()
+    expect(page.locator(".source-row", has_text="Navidrome · Me")).to_contain_text("40 listens")
+    page.shot("23-others-library")
     assert not page.problems, page.problems
 
 

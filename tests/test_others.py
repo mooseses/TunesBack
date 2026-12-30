@@ -289,6 +289,14 @@ def test_the_same_counts_arent_kept_over_and_over(api, tmp_path):
     assert len(ask(api, "library")["readings"]) == 2
 
 
+def test_forgotten_listens_come_back(api, tmp_path):
+    """Dev space: "forget listens", then read the file again."""
+    path = kit.navidrome(tmp_path / "navidrome.db")
+    source = ask(api, "add_library", path=str(path), kind="others")["source"]["id"]
+    assert ask(api, "forget_plays", source_id=source)["deleted"] == 40
+    assert ask(api, "refresh_readings")["listens"] == 40
+
+
 def test_an_old_copy_put_back(api, tmp_path):
     path = kit.strawberry(tmp_path / "strawberry.db")
     touch(path, NOW - 9 * 86_400)
