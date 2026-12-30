@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 FORMATS = {"itunes": itunes_xml, "foobar2000": foobar2000}
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);  -- "last_source_id"
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);  -- "last_source_id", "listens_dated_at_start"
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,            -- "itunes", "foobar2000", "rockbox", "lastfm", "listenbrainz", "spotify"
@@ -144,6 +144,7 @@ class LibraryStore:
             self._db.execute("PRAGMA foreign_keys = ON")
             self._migrate()
             self._db.executescript(SCHEMA)
+            self._date_listens_at_start()
             self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def _migrate(self) -> None:
@@ -160,6 +161,16 @@ class LibraryStore:
                 if columns and column not in columns:
                     self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             version += 1
+
+    def _date_listens_at_start(self) -> None:
+        """Once: Betas 2 and 3 dated a player's listens when the song ended, as its playback log does.
+        (Noted in the file, not by its version: an older TunesBack can open it and write its own.)"""
+        if self._db.execute("SELECT 1 FROM meta WHERE key = 'listens_dated_at_start'").fetchone():
+            return
+        self._db.execute("""UPDATE OR IGNORE plays SET played_at = played_at - ms_played / 1000
+                            WHERE ms_played IS NOT NULL
+                              AND source_id IN (SELECT id FROM sources WHERE mode = 'device')""")
+        self._db.execute("INSERT INTO meta (key, value) VALUES ('listens_dated_at_start', 1)")
 
     def close(self) -> None:
         self._db.close()
@@ -422,24 +433,31 @@ class LibraryStore:
         """Leave out the lines of a player's logs that were read before.
 
         What the player's own clock said is what tells: the same line can come back with other tags
-        (filled in differently since), or as another time (this computer's time zone changed since),
-        and one player can't log two tracks in the same second.
+        (filled in differently since), or as another time (this computer's time zone changed since).
+        Two tracks can be logged in the same second, so as many lines of a second are new as there are
+        more of them than before.
         """
-        clocks, no_clock = set(), set()  # Beta 2 didn't keep the clock's time
-        for at, clock in self._db.execute("SELECT played_at, clock FROM plays WHERE source_id = ?", (source_id,)):
+        stored: dict[int, set[str]] = {}
+        no_clock = set()  # Beta 2 didn't keep the clock's time
+        for at, clock, key in self._db.execute(
+                "SELECT p.played_at, p.clock, t.key FROM plays p JOIN tracks t ON t.id = p.track_id WHERE p.source_id = ?",
+                (source_id,)):
             if clock is None:
                 no_clock.add(at)
             else:
-                clocks.add(clock)
-        new, seen_again = [], []
+                stored.setdefault(clock, set()).add(key)
+        lines: dict[int, dict[str, Play]] = {}
         for play in plays:
-            if play.clock in clocks:
-                continue
-            clocks.add(play.clock)
-            if play.played_at in no_clock:
-                seen_again.append((play.clock, source_id, play.played_at))
-            else:
-                new.append(play)
+            lines.setdefault(play.clock, {}).setdefault(play_key(play), play)
+        new, seen_again = [], []
+        for clock, logged in lines.items():
+            before = stored.get(clock, set())
+            unknown = [play for key, play in logged.items() if key not in before]
+            for play in unknown[:max(len(logged) - len(before), 0)]:
+                if play.played_at in no_clock:
+                    seen_again.append((clock, source_id, play.played_at))
+                else:
+                    new.append(play)
         self._db.executemany("UPDATE plays SET clock = ? WHERE source_id = ? AND played_at = ? AND clock IS NULL",
                              seen_again)
         return new
