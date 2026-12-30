@@ -74,7 +74,9 @@ class Player:
             time.sleep(0.25)
         else:
             raise RuntimeError("The simulator didn't open a window")
-        time.sleep(2)  # its logo
+        size = -1
+        while size != (size := self.said.stat().st_size):  # its logo is up while it's still starting
+            time.sleep(2)
         subprocess.run(["xdotool", "windowfocus", found[0]], check=True)
         time.sleep(0.5)
 
@@ -90,8 +92,21 @@ class Player:
         folder = self.root / self._start_folder().strip("/")
         names = sorted((p.name for p in folder.iterdir()), key=str.casefold)
         self.press(*["Down"] * names.index(name))
-        self.press("Return")
-        return time.time()
+        opened = "Read metadata for "
+        before = self.said.read_text(errors="replace").count(opened)
+        for _ in range(3):  # on a busy computer it can miss a key
+            self.press("Return")
+            pressed = time.time()
+            if not name.endswith(".mp3"):
+                return pressed
+            while time.time() < pressed + 3:
+                started = self.said.read_text(errors="replace").split(opened)[1:][before:]
+                if started:
+                    if not started[0].splitlines()[0].endswith("/" + name):
+                        raise RuntimeError(f"{started[0].splitlines()[0]} started, not {name}")
+                    return pressed
+                time.sleep(0.05)
+        raise RuntimeError(f"{name} didn't start")
 
     def wait_until_logged(self, name: str, seconds: float = 20) -> float:
         """Wait until the player logs this file, which it does when it ends. Returns when it did."""

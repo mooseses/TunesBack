@@ -36,6 +36,7 @@ class Server:
         media.chmod(0o755)  # Plex runs as a user of its own
         subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
         _docker("run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:32400", "-e", "ALLOWED_NETWORKS=0.0.0.0/0",
+                "--dns", "127.0.0.1",  # finds nobody: online, it looks the songs up and changes their names
                 "-e", "TZ=UTC", "-v", f"{media.resolve()}:/media:ro", IMAGE)
         for _ in range(120):
             try:
