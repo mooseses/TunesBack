@@ -141,7 +141,7 @@ def test_small_pages(server, synced, monkeypatch):
 
 @wants_server
 def test_a_deleted_song_keeps_its_listen(server, synced):
-    """The last test, as the song is gone after it. Plex no longer says how long it was, so the listen
+    """Near the end, as the song is gone after it. Plex no longer says how long it was, so the listen
     moves to the middle of the song; what TunesBack knew about it stays."""
     store, source, _, _ = synced
     known = lambda: {r["name"]: (r["artist"], r["album"], r["duration_ms"], r["genre"]) for r in store.plays([source])}
@@ -152,3 +152,28 @@ def test_a_deleted_song_keeps_its_listen(server, synced):
     service = plex.Plex(connection(server))
     assert sync_history(store, source, service.newer, service.older) == 0
     assert len(store.plays([source])) == 5 and known() == before
+
+
+@wants_server
+def test_a_library_made_again(server, played, tmp_path):
+    """The very last, for the same reason. The history stays, but doesn't say anymore which song it was."""
+    server.remove_library("1")
+    server.wait_for(server.add_library("Music again", "music"), 6)
+    history = server.get("/status/sessions/history/all")["MediaContainer"]["Metadata"]
+    assert [e["title"] for e in history if e["type"] == "track" and e.get("ratingKey")] == []
+    store = LibraryStore(tmp_path / "library.sqlite")
+    source = store.add_source("plex", "account", "server", "online")["id"]
+    service = plex.Plex(connection(server))
+    assert sync_history(store, source, service.newer, service.older) == 5
+    rows = {r["name"]: r for r in store.plays([source])}
+    assert rows.keys() == played.keys()
+    found = rows.keys() - {"Gone"}
+    assert {title: rows[title]["played_at"] - played[title] for title in found
+            if abs(rows[title]["played_at"] - played[title]) > 3} == {}
+    assert (rows["Half"]["genre"], rows["Half"]["year"]) == ("Rock", 2010)
+    assert rows["Duet"]["artist"] == "A feat. B"
+    url, headers = plex.cover_request(connection(server), rows["Half"]["art_url"])
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as r:
+        assert r.headers.get_content_type() == "image/jpeg"
+    assert service.undated <= 3  # the ones it only counted, if it still knows them
+    store.close()

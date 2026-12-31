@@ -6,7 +6,9 @@ servers they own and where those are. Everything else is between this computer a
 
 The history has an entry for every play, with the names the song had then, made at the moment half
 of the song was over. What the song is called now, its length, genre and cover come from the
-library. The library also counts plays that never got into the history ("Mark as played", counts
+library. An entry says which song in the library it was, until that song is removed; adding it
+again (or the whole library, when it's made anew) doesn't bring that back, so then the song is found
+by its names. The library also counts plays that never got into the history ("Mark as played", counts
 from an older server): they have no date, so they can't be in a recap, and `undated` says how many.
 """
 from __future__ import annotations
@@ -24,6 +26,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable, Iterator, Optional
 
 from .. import __version__
+from ..model import normalize_key
 from .http import SIMULATE, USER_AGENT, Client, ssl_context
 from .plays import Play, SourceError
 
@@ -188,6 +191,19 @@ def cover_request(connection: dict, location: str) -> tuple[str, dict[str, str]]
     return f"{connection['address']}/photo/:/transcode?{query}", headers
 
 
+Names = tuple[str, str, str]
+
+
+def _names(item: dict) -> Names:
+    """What finds a song again, for an entry in the history or a song in the library. The album is part
+    of it: the same title on another album can be a remaster."""
+    return tuple(normalize_key(item.get(k)) for k in ("title", "grandparentTitle", "parentTitle"))
+
+
+def _by_name(songs: dict[str, dict]) -> dict[Names, dict]:
+    return {_names(song): song for song in songs.values()}
+
+
 class Plex:
     """One server's history. `connection` is what connect() returned; `remember` is given it again
     when something in it changed (the server has moved)."""
@@ -215,18 +231,29 @@ class Plex:
 
     def _history(self) -> Iterator[list[Play]]:
         self._find_server()
-        songs, genres = self._played_songs()
-        played = {key: song.get("viewCount") or 0 for key, song in songs.items()}
-        dated: Counter[str] = Counter()
+        songs, genres = self._library(played=True)
+        counted: Counter[Names] = Counter()
+        for song in songs.values():
+            counted[_names(song)] += song.get("viewCount") or 0
+        by_name = _by_name(songs)
+        complete = False  # whether songs that were never played are in there too
         for page in self._pages("status/sessions/history/all", {"sort": "viewedAt:desc", "accountID": OWNER}):
             entries = [e for e in page if e.get("type") == "track" and e.get("viewedAt")]
-            keys = [e["ratingKey"] for e in entries if e.get("ratingKey")]  # none: it has left the library
-            dated.update(keys)
-            self._look_up([k for k in dict.fromkeys(keys) if k not in songs], songs)
-            plays = [p for p in (self._play(e, songs.get(e.get("ratingKey")) or {}, genres) for e in entries) if p]
-            if plays:
-                yield plays
-        self.undated = sum(max(0, count - dated[key]) for key, count in played.items())
+            keys = dict.fromkeys(e["ratingKey"] for e in entries if e.get("ratingKey"))
+            self._look_up([k for k in keys if k not in songs], songs)
+            if not complete and any(not e.get("ratingKey") and _names(e) not in by_name for e in entries):
+                # Added again as another file, a song has lost its count.
+                everything, genres = self._library(played=False)
+                by_name = {**_by_name(everything), **by_name}
+                complete = True
+            plays = []
+            for entry in entries:
+                song = (songs[entry["ratingKey"]] if entry.get("ratingKey") else by_name.get(_names(entry))) or {}
+                counted[_names(song or entry)] -= 1
+                plays.append(self._play(entry, song, genres))
+            if any(plays):
+                yield [p for p in plays if p]
+        self.undated = sum(n for n in counted.values() if n > 0)
 
     def _find_server(self) -> None:
         known = self.connection
@@ -269,16 +296,17 @@ class Plex:
             if not items or start >= answer.get("totalSize", 0):
                 return
 
-    def _played_songs(self) -> tuple[dict[str, dict], dict[str, str]]:
-        """The songs in the library that were ever played, and the genre of their albums (songs have none)."""
+    def _library(self, played: bool) -> tuple[dict[str, dict], dict[str, str]]:
+        """The songs in the library, or just those that were ever played, and the genre of their albums
+        (songs have none)."""
         songs, genres = {}, {}
         for section in self._get("library/sections").get("Directory") or []:
             if section.get("type") != "artist":
                 continue
-            everything, played = f"library/sections/{section['key']}/all", {"viewCount>": 1}  # makes viewCount>=1
-            for page in self._pages(everything, {"type": TRACK, "excludeElements": "Media,Image,UltraBlurColors", **played}):
+            everything, only = f"library/sections/{section['key']}/all", {"viewCount>": 1} if played else {}  # >=1
+            for page in self._pages(everything, {"type": TRACK, "excludeElements": "Media,Image,UltraBlurColors", **only}):
                 songs.update((song["ratingKey"], song) for song in page)
-            for page in self._pages(everything, {"type": ALBUM, "excludeElements": "Image,UltraBlurColors", **played}):
+            for page in self._pages(everything, {"type": ALBUM, "excludeElements": "Image,UltraBlurColors", **only}):
                 genres.update((album["ratingKey"], album["Genre"][0]["tag"]) for album in page if album.get("Genre"))
         return songs, genres
 

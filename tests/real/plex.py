@@ -108,6 +108,9 @@ class Server:
             time.sleep(1)
         raise RuntimeError(f"Plex still has {len(self.items(section))} items in library {section}, not {items}")
 
+    def remove_library(self, section: str) -> None:
+        self.request(f"/library/sections/{section}", "DELETE")
+
     def play(self, track: dict, until: float = 1.0, steps: int = 4, pause: float = 1.0) -> tuple[int, int]:
         """Play a song as a Plex app reports it, until this share of it. Returns when it began and stopped.
         (In steps: Plex doesn't count a song someone skipped half of in one go.)"""

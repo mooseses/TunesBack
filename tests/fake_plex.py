@@ -25,6 +25,7 @@ class FakePlex:
         self.videos: list[int] = []  # when something that isn't music was played
         self.counted: dict[Song, int] = {}  # plays the server only counted, by song
         self.deleted: set[Song] = set()  # songs no longer in the library
+        self.library_since = 0  # when its music library was made; listens from before don't say which song it was
         self.renamed: dict[Song, str] = {}  # songs whose title was changed in the library
         self.compilations: set[str] = set()  # albums by "Various Artists"
         self.genres: dict[str, str] = {}  # by album
@@ -86,7 +87,7 @@ class FakePlex:
         entry = {"historyKey": f"/status/sessions/history/{listen.ts}", "librarySectionID": "2", "title": listen.name,
                  "parentTitle": listen.album, "grandparentTitle": self._album_artist(song), "type": "track",
                  "viewedAt": listen.ts + listen.duration_ms // 2000, "accountID": account, "deviceID": 1}
-        if song not in self.deleted:
+        if song not in self.deleted and entry["viewedAt"] >= self.library_since:
             entry["ratingKey"] = str(self._id("song", song))
         return entry
 
@@ -125,8 +126,8 @@ class FakePlex:
         if path == "/library/sections":
             return 200, {"MediaContainer": {"size": 2, "Directory": [
                 {"key": "1", "type": "movie", "title": "Films"}, {"key": "2", "type": "artist", "title": "Music"}]}}
-        if path == "/library/sections/2/all" and q.get("viewCount>") == "1":  # viewCount>=1
-            songs = [s for s in self._songs() if self.plays(s)]
+        if path == "/library/sections/2/all":
+            songs = [s for s in self._songs() if self.plays(s) or q.get("viewCount>") != "1"]  # viewCount>=1
             if q.get("type") == "10":
                 return _page([self._track(s) for s in songs], q)
             if q.get("type") == "9":

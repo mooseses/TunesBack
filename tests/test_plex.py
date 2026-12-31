@@ -225,6 +225,52 @@ def test_plays_plex_only_counted_are_reported(server, store):
     assert len(stored(store, source)) == 10
 
 
+def known(store, source_id):
+    """What TunesBack knows about each song: {title: (length, genre, whether there's a cover)}."""
+    return {r["name"]: (r["duration_ms"], r["genre"], bool(r["art_url"])) for r in store.plays([source_id])}
+
+
+def test_a_library_that_was_made_again(server, store):
+    """Removed from Plex and added anew: the history stays, but no longer says which song it was."""
+    server.genres = {"OK Computer": "Rock", "Homogenic": "Electronic"}
+    server.library_since = NOW - 4 * 3600
+    server.counted = {AIRBAG: 7}
+    new, service, source = sync(store)
+    assert new == 10
+    assert known(store, source) == {"Airbag": (200_000, "Rock", True), "Jóga": (200_000, "Electronic", True)}
+    assert [at for at, *_ in stored(store, source)] == sorted(NOW - i * 3600 for i in range(10))
+    assert service.undated == 7
+
+
+def test_a_library_made_again_that_forgot_its_counts(server, store):
+    server.genres = {"Homogenic": "Electronic"}
+    server.library_since = NOW + 3600
+    server.counted = {JOGA: -5}
+    _, service, source = sync(store)
+    assert known(store, source)["Jóga"] == (200_000, "Electronic", True)
+    assert service.undated == 0
+
+
+def test_listens_stored_without_their_song_get_it_later(server, store):
+    server.deleted = {AIRBAG, JOGA}
+    connection = signed_in()
+    _, _, source = sync(store, connection)
+    assert known(store, source) == {"Airbag": (None, None, False), "Jóga": (None, None, False)}
+    server.deleted, server.library_since = set(), NOW + 3600
+    assert sync(store, connection)[0] == 0
+    assert known(store, source) == {"Airbag": (200_000, None, True), "Jóga": (200_000, None, True)}
+    assert len(stored(store, source)) == 10
+
+
+def test_a_remaster_doesnt_take_the_listens_of_the_original(server, store):
+    remaster = (*AIRBAG[:2], "OK Computer OKNOTOK 1997 2017")
+    server.others = [listen(NOW, remaster)]  # it's in the library
+    server.deleted = {AIRBAG}
+    _, _, source = sync(store)
+    assert {album for *_, album in stored(store, source)} == {"OK Computer", "Homogenic"}
+    assert known(store, source)["Airbag"] == (None, None, False)
+
+
 def test_nothing_new_the_second_time(server, store):
     connection = signed_in()
     _, _, source = sync(store, connection)

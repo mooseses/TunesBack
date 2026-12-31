@@ -470,8 +470,8 @@ function accountImport(kind, name, a) {
 
 /** Plays Plex's library counted that aren't in its history. */
 export const undatedNote = (count) => count === 1
-  ? "One more play has no date: Plex only counted it, so it can't be in a recap."
-  : `${number(count)} more plays have no date: Plex only counted them, so they can't be in a recap.`;
+  ? "One more play isn't in your recaps, because Plex counted it without noting when it was."
+  : `${number(count)} more plays aren't in your recaps, because Plex counted them without noting when they were.`;
 
 function account(kind) {
   const info = ACCOUNTS[kind];

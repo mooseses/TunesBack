@@ -479,7 +479,8 @@ class LibraryStore:
                     tracks[key] = play
             # Keep what's known about a track: a later play without a length or art doesn't erase it.
             # The cover comes from the track's newest listen, whatever order listens arrive in (syncs
-            # fetch some again, newest first or oldest first).
+            # fetch some again, newest first or oldest first). Newest by the source's own log: when a
+            # song's length becomes known, the time its listens started moves (see Play.clock).
             self._db.executemany(
                 """INSERT INTO tracks (source_id, key, name, artist, album_artist, album, duration_ms, art_url,
                                        genre, year, location)
@@ -490,10 +491,10 @@ class LibraryStore:
                      year = COALESCE(excluded.year, tracks.year),
                      location = COALESCE(excluded.location, tracks.location),
                      art_url = CASE WHEN excluded.art_url IS NOT NULL AND NOT EXISTS (
-                         SELECT 1 FROM plays p WHERE p.track_id = tracks.id AND p.played_at > ?)
+                         SELECT 1 FROM plays p WHERE p.track_id = tracks.id AND COALESCE(p.clock, p.played_at) > ?)
                        THEN excluded.art_url ELSE tracks.art_url END""",
                 [(source_id, key, p.name, p.artist, p.album_artist or p.artist, p.album, p.duration_ms, p.art_url,
-                  p.genre, p.year, p.location, p.played_at) for key, p in tracks.items()])
+                  p.genre, p.year, p.location, p.played_at if p.clock is None else p.clock) for key, p in tracks.items()])
             ids = dict(self._db.execute("SELECT key, id FROM tracks WHERE source_id = ?", (source_id,)).fetchall())
             before = self._db.total_changes
             self._db.executemany(

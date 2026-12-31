@@ -534,7 +534,7 @@ def test_sign_in_to_plex(page, app):
     # It carries on by itself: there's one server, so nothing to choose.
     page.locator(".oobe-heading", has_text="Got it!").wait_for()
     assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["plex"]
-    expect(page.locator(".oobe-fine")).to_contain_text(f"{info['plays']['plex_counted']} more plays have no date")
+    expect(page.locator(".oobe-fine")).to_contain_text(f"{info['plays']['plex_counted']} more plays aren't in your recaps")
     page.shot("14-plex-done")
     page.get_by_role("button", name="Continue").click()
     page.get_by_role("button", name="See my stats").click()
@@ -542,7 +542,7 @@ def test_sign_in_to_plex(page, app):
     page.locator('.nav-item[data-view="services"]').click()
     card = page.locator(".service-card", has_text="Attic")
     assert count(card.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["plex"]
-    expect(card.locator(".service-undated")).to_contain_text("12 more plays have no date")
+    expect(card.locator(".service-undated")).to_contain_text("12 more plays aren't in your recaps")
     card.scroll_into_view_if_needed()
     page.shot("15-plex-service")
     assert not page.problems, page.problems
