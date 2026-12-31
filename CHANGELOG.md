@@ -10,7 +10,7 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 - **Plex:** sign in on Plex's own page and choose your server. TunesBack reads the music you played from it, in Plexamp or any other Plex app, with the time of each play. It has to be a server you own, and only your own plays are read.
 - **Others:** connect any app that keeps your songs and plays in a file. TunesBack finds Strawberry, Clementine, Rhythmbox, Kodi, MusicBee, MediaMonkey, Navidrome and Jellyfin by itself. For an app it doesn't know, choose its database or an exported `.xml`, `.json` or `.csv`: it works out what's in it and shows you a few songs to check first. It reads a copy and never touches the app's own file. This replaces every "Coming Soon" tile.
-- **Rockbox:** set-up waits for you to plug the player in, and moves on by itself when it's there.
+- **Rockbox:** set-up shows you to plug the player in, and moves on by itself when it's there.
 
 ### Changed
 

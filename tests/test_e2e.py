@@ -481,6 +481,17 @@ def test_plugging_in_a_player(page):
     heading = page.locator(".oobe-heading")
     expect(heading).to_have_text("Plug in your player")
     expect(page.locator(".oobe-looking")).to_contain_text("Looking for it")
+    # A cable goes into an iPod, over and over; without motion it's simply plugged in.
+    picture = page.get_by_role("img", name="A cable from this computer going into an iPod")
+    expect(picture).to_be_visible()
+    moving = "p => p.getAnimations({ subtree: true }).length"
+    lit = "p => getComputedStyle(p.querySelector('.plug-lit')).opacity"
+    assert picture.evaluate(moving) > 5
+    page.emulate_media(reduced_motion="reduce")
+    assert picture.evaluate(moving) == 0 and picture.evaluate(lit) == "1"
+    page.shot("08b-plug-in-still")
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_timeout(3300)
     page.shot("08b-plug-in")
 
     # Looking again leaves the page alone: what's typed and opened stays.

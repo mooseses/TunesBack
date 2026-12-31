@@ -13,6 +13,7 @@ import { openPrivacy, serviceNote } from "../about.js";
 import { brandIcon } from "../brands.js";
 import { call } from "../api.js";
 import { state } from "../app.js";
+import { plugPicture } from "../plug.js";
 import { h, icon, number, relativeTime, shortDate } from "../util.js";
 import { connectDrive, missingDrives } from "./drives.js";
 
@@ -818,6 +819,7 @@ function player() {
     ];
   }
   return [
+    plugPicture(),
     h("h2.oobe-heading", p.error ? "That didn't work" : "Plug in your player"),
     h("p.oobe-sub", p.error || "Connect your iPod or other Rockbox player, and TunesBack finds it by itself."),
     h("p.oobe-looking", h("span.spinner.small"), "Looking for it…"),

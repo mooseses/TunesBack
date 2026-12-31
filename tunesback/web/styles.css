@@ -478,6 +478,53 @@ h1, h2, h3, p { margin: 0; }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 .reduce-motion .spinner { animation-duration: 2.4s !important; }
 
+/* ---------- plug the player in (js/plug.js) ---------- */
+.plug {
+  --plug-time: 5.6s; --plug-case: #d5dae1; --plug-dark: #1f242c; --plug-body: #fbfcfd; --plug-edge: #cdd3dc; --plug-wheel: #e9ecf1; --plug-mark: #9aa3b1;
+  --plug-cable: #c3cad4; --plug-end: #aeb6c2;
+  align-self: center; width: min(400px, 100%, 50vh);
+}
+:root[data-theme="dark"] .plug { --plug-case: #3a414e; --plug-dark: #0b0d11; --plug-body: #dfe3ea; --plug-edge: #aab2bf; --plug-wheel: #f4f6f9; --plug-cable: #5a6373; --plug-end: #7a8496; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .plug { --plug-case: #3a414e; --plug-dark: #0b0d11; --plug-body: #dfe3ea; --plug-edge: #aab2bf; --plug-wheel: #f4f6f9; --plug-cable: #5a6373; --plug-end: #7a8496; }
+}
+.plug svg { display: block; width: 100%; overflow: visible; }
+.plug * { transform-box: fill-box; }
+.plug-ground { fill: var(--text); opacity: 0.06; }
+.plug-case { fill: var(--plug-case); }
+.plug-notch { fill: var(--text); opacity: 0.12; }
+.plug-screen, .plug-glass { fill: var(--plug-dark); }
+.plug-line { stroke: #fff; opacity: 0.18; stroke-width: 1.5; stroke-linecap: round; }
+.plug-bar { fill: var(--accent); transform-origin: bottom; animation: plug-grow var(--plug-time) infinite; animation-delay: calc(var(--i) * 90ms - var(--plug-time)); }
+.plug-cable { fill: none; stroke: var(--plug-cable); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.plug-end { fill: var(--plug-end); }
+.plug-pins { fill: var(--faint); }
+.plug-moves { animation: plug-in var(--plug-time) infinite; }
+.plug-flow { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 20; animation: plug-show var(--plug-time) infinite, plug-run 700ms linear infinite; }
+.plug-player { animation: plug-nudge var(--plug-time) infinite; }
+.plug-body { fill: var(--plug-body); stroke: var(--plug-edge); stroke-width: 1.5; }
+.plug-port { fill: var(--plug-mark); }
+.plug-wheel { fill: var(--plug-wheel); stroke: var(--plug-edge); }
+.plug-button { fill: var(--plug-body); stroke: var(--plug-edge); }
+.plug-marks { stroke: var(--plug-mark); fill: var(--plug-mark); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.plug-lit { animation: plug-show var(--plug-time) infinite; }
+.plug-glow { fill: var(--accent); }
+.plug-note { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.plug-dot { fill: #fff; }
+@keyframes plug-in {
+  0%, 12% { transform: translateY(18px); animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  26%, 90% { transform: translateY(-16px); animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1); }
+  100% { transform: translateY(18px); }
+}
+@keyframes plug-nudge { 0%, 23% { transform: none; } 27% { transform: translateY(-3px); } 32%, 100% { transform: none; } }
+@keyframes plug-show { 0%, 31% { opacity: 0; } 37%, 86% { opacity: 1; } 91%, 100% { opacity: 0; } }
+@keyframes plug-run { to { stroke-dashoffset: 21; } }
+@keyframes plug-grow { 0%, 38% { transform: scaleY(0); animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); } 54%, 86% { transform: scaleY(1); } 93%, 100% { transform: scaleY(0); } }
+/* Without motion: plugged in, and working. (After the general rules, which would only make it flicker.) */
+@media (prefers-reduced-motion: reduce) { .plug * { animation: none !important; } .plug-moves { transform: translateY(-16px); } }
+.reduce-motion .plug * { animation: none !important; }
+.reduce-motion .plug-moves { transform: translateY(-16px); }
+
 /* ---------- first-run set-up ---------- */
 .onboarding {
   position: fixed; inset: 0; z-index: 15; overflow-y: auto;
