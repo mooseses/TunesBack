@@ -13,6 +13,7 @@ from tunesback.model import artist_key, title_key
 from tunesback.sources.plays import Play
 from tunesback.stats.period import period_activity
 from tunesback.stats.plays import Enricher, activity_from_plays, merge
+from tunesback.stats.report import report_from_activity
 
 from .conftest import track, write_library
 from .fakes import FakeService, cover
@@ -98,8 +99,9 @@ def test_an_album_changed_on_one_service_keeps_the_song_together(store):
     sid = store.add_source("lastfm", "account", "demo", "online")["id"]
     store.add_plays(sid, [play("Song", "Artist", T, album="Album")])
     store.add_plays(sid, [play("Song", "Artist", T + 600, album="Album (Deluxe)")])
-    activity = merge([activity_from_plays(store.plays([sid]), Enricher())[0]])
-    assert [a.plays for a in merge([activity, []], "same")] == [2]
+    activity, *_ = activity_from_plays(store.plays([sid]), Enricher())
+    other, *_ = activity_from_plays([], Enricher())
+    assert {e.title: e.plays for e in report_from_activity(merge([activity, other]), None, datetime.now()).songs} == {"Song": 2}
 
 
 # ---------- the iTunes library changing ----------

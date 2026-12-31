@@ -13,6 +13,7 @@ import platform
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict, deque
 from io import BytesIO
 from pathlib import Path
@@ -31,12 +32,14 @@ from ..cards.themes import THEMES
 from ..library import LibraryStore, ReadingResult, play_key
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
-from ..recap import build_recap, is_counter, source_name
-from ..sources import foobar2000, http, itunes_xml, lastfm, rockbox, spotify
+from ..recap import NAMES, SCROBBLERS, build_recap, coverage, is_counter, listening_age, server_name, source_name
+from ..sources import foobar2000, http, itunes_xml, lastfm, others, plex, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
 from ..sources.listenbrainz import ListenBrainz
+from ..sources.plex import Plex
 from ..sources.plays import Play, SourceError, SourceRemoved, Stopped, sync_history
+from ..stats.listening_age import ListeningAge
 from ..stats.report import Report, build_report
 from . import connect, devtools, launch
 from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir
@@ -71,6 +74,7 @@ class Api:
         self._analysis_lock = threading.Lock()
         self._report: Optional[Report] = None
         self._report_version = 0
+        self._age: Optional[tuple[tuple, Optional[ListeningAge]]] = None  # and what it was worked out from
         self._card_lock = threading.Lock()
         self._card_data: Optional[CardData] = None
         self._card_data_key: Optional[tuple] = None
@@ -80,9 +84,11 @@ class Api:
         self._progress = {"analysis": {"running": False, "stage": ""}, "sync": {"running": False, "stage": ""}}
         self._cancel = {"analysis": threading.Event(), "sync": threading.Event()}
         self._sync_lock = threading.Lock()
+        self._plex_sign_in: Optional[dict] = None  # the one under way: {"account", "code", "servers"}
         self._thumb_dir = thumbnail_dir or cache_dir() / "thumbnails"
         self._thumbs = ThumbnailCache(cache_dir=self._thumb_dir)
         artwork.REMOTE_CACHE = self._thumb_dir.parent / "covers"
+        artwork.PRIVATE_COVER = self._plex_cover
         self._store_path = store_path or data_dir() / "library.sqlite"
         self._calls: deque = deque(maxlen=200)  # recent API calls, for the Dev space
         self._render_times: deque = deque(maxlen=60)
@@ -94,12 +100,12 @@ class Api:
 
     ACTIONS = frozenset({
         "state", "update_settings", "open_logs", "open_website", "open_url", "pick_folder", "pick_file", "progress", "cancel",
-        "catalog", "discover", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
+        "catalog", "discover", "look_at_library", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
         "missing_drives", "connect_drive",
-        "add_account", "import_history", "sync_sources", "set_lastfm_key",
+        "add_account", "plex_sign_in", "plex_servers", "connect_plex", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
         "window_set_controls_visible", "window_sidebar", "window_toggle_sidebar", "window_theme_changed", "reset_all", "check_updates",
-        "analyze", "artwork", "card_options", "cards", "save_cards", "restart",
+        "coverage", "analyze", "artwork", "card_options", "cards", "save_cards", "restart",
         "window_info", "window_minimize", "window_toggle_maximize", "window_close",
         "window_start_move", "window_start_resize",
     })
@@ -163,8 +169,8 @@ class Api:
         launch.open_url(WEBSITE)
         return {"ok": True}
 
-    # Pages the interface may open in the system browser (help for setting up sources).
-    LINK_HOSTS = ("www.last.fm", "www.spotify.com", "listenbrainz.org", "github.com")
+    # Pages the interface may open in the system browser (help for setting up sources, and Plex's sign-in page).
+    LINK_HOSTS = ("www.last.fm", "www.spotify.com", "listenbrainz.org", "github.com", "app.plex.tv", "www.plex.tv")
 
     def open_url(self, url: str) -> dict:
         parts = urlsplit(str(url))
@@ -228,7 +234,8 @@ class Api:
         if self.window is None:
             return {"path": None, "unsupported": True}
         types = {"spotify": ("Spotify data (*.zip;*.json)",),
-                 "foobar2000": ("Playback statistics (*.xml)",)}.get(kind, ("Library exports (*.xml)",))
+                 "foobar2000": ("Playback statistics (*.xml)",),
+                 "others": ("All files (*.*)",)}.get(kind, ("Library exports (*.xml)",))
         return {"path": self.window.pick_file(types)}
 
     # --- set-up and library readings ---
@@ -244,6 +251,9 @@ class Api:
                  "note": " ".join(filter(None, [p.target, p.version])) or None, "logs": list(p.logs)}
                 for p in rockbox.discover()
             ]}
+        if kind == "others":
+            return {"candidates": [{"path": c.path, "kind": "library", "app": c.app, "name": others.APPS[c.app].name}
+                                   for c in others.discover()]}
         if root is not None:
             root = os.path.expanduser(root.strip())
             if not os.path.isdir(root):
@@ -254,12 +264,78 @@ class Api:
             for c in itunes_xml.discover(root)
         ]}
 
-    def add_library(self, path: str, location: str = "local", kind: str = "itunes") -> dict:
-        """Remember a library (file or folder of exports, or a player) and take its first reading."""
+    def look_at_library(self, path: str, person: Optional[str] = None) -> dict:
+        """What's in another app's file, before it's connected: a few songs, for the person to see that it was
+        read right, and who listened when it's a server's."""
+        path = os.path.expanduser((path or "").strip())
+        kind = self._itunes_kind(path)
+        if kind:
+            return {"app": kind, "name": NAMES[kind], "sure": True, "people": [], "songs": [], "listens": 0}
+        contents = self._contents(path, person)
+        kind = contents.layout.app
+        if contents.plays:
+            newest = sorted(contents.plays, key=lambda p: -p.played_at)[:5]
+            songs = [{"title": p.name, "artist": p.artist, "album": p.album, "at": p.played_at} for p in newest]
+        else:
+            tracks = contents.snapshot.tracks if contents.snapshot else []
+            most = sorted(tracks, key=lambda t: (-t.play_count, t.name.casefold()))[:5]
+            songs = [{"title": t.name, "artist": t.artist, "album": t.album, "plays": t.play_count} for t in most]
+        return {"app": kind, "name": source_name({"kind": kind, "path": path, "mode": "database"}), "sure": contents.layout.sure,
+                "people": [dataclasses.asdict(p) for p in contents.people], "songs": songs, "listens": len(contents.plays)}
+
+    def _itunes_kind(self, path: str) -> Optional[str]:
+        """Whose library this is, when it's in iTunes' format (MusicBee writes one too)."""
+        if not os.path.isfile(path):
+            raise UserError("Can't find that file. Is the drive connected?")
+        try:
+            return others.itunes_kind(path)
+        except OSError as e:
+            raise UserError(f"Can't open that file: {e}") from e
+
+    def _contents(self, path: str, person: Optional[str]) -> others.Contents:
+        try:
+            return others.read(others.newest(path), person)
+        except ValueError as e:
+            raise UserError(str(e)) from e
+        except OSError as e:
+            raise UserError(f"Can't open that file: {e}") from e
+
+    def _add_other(self, path: str, person: Optional[str]) -> dict:
+        """Connect another app's own file."""
+        kind = self._itunes_kind(path)
+        if kind:
+            return self.add_library(path, kind=kind)
+        path = others.newest(path)
+        contents = self._contents(path, person)
+        layout = contents.layout
+        if contents.people and contents.snapshot is None and not contents.plays:
+            raise UserError("Several people listen there. Choose whose plays to add.")
+        chosen = next((p for p in contents.people if p.id == person), contents.people[0] if contents.people else None)
+        source = self.store.source(self.store.add_source(layout.app, "database", path, "local")["id"])
+        before = source["options"].get("database") or {}
+        if chosen and before.get("person") not in (None, chosen.id):
+            raise UserError(f"{source_name(source)} is connected for {before['listener']} already. Remove it on the Services "
+                            f"page first, to have {chosen.name}'s plays instead.")
+        self.store.set_options(source["id"], database={
+            "person": chosen.id if chosen else None, "listener": chosen.name if chosen else None,
+            # An app TunesBack knows can change its tables: it's looked at anew each time.
+            "layout": dataclasses.asdict(layout) if layout.app == others.OTHER else None})
+        results = self.store.read_database(source["id"], contents)
+        self.settings.update({"setup_done": True})
+        tracks = contents.snapshot.tracks if contents.snapshot else []
+        return {"source": self._source_json(source["id"]), "listens": sum(r.plays for r in results),
+                "readings": sum(1 for r in results if r.reading), "tracks": len(tracks) or None,
+                "plays": sum(t.play_count for t in tracks) or None}
+
+    def add_library(self, path: str, location: str = "local", kind: str = "itunes", person: Optional[str] = None) -> dict:
+        """Remember a library (file or folder of exports, a player, or another app's file) and take its
+        first reading. `person`: whose plays, from a server that several people use."""
         path = os.path.expanduser((path or "").strip())
         if kind == "rockbox":
             return self._add_player(path)
-        if kind not in ("itunes", "foobar2000"):
+        if kind == "others":
+            return self._add_other(path, person)
+        if kind not in ("itunes", "musicbee", "foobar2000"):
             raise UserError("Unknown kind of library.")
         location = "network" if location == "network" else "local"
         fmt = foobar2000 if kind == "foobar2000" else itunes_xml
@@ -277,7 +353,7 @@ class Api:
             if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
                 raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
                                 "Library → Playback Statistics → Export statistics.")
-            if kind == "itunes" and not itunes_xml.is_library_export(header):
+            if kind != "foobar2000" and not itunes_xml.is_library_export(header):
                 raise UserError("That file isn't an iTunes or Apple Music library export.")
             mode = "file"
         else:
@@ -363,7 +439,8 @@ class Api:
 
     def missing_drives(self) -> dict:
         """The drives the libraries' songs are on that aren't connected, so their covers are missing."""
-        missing = [drive for source in self.store.sources() if source["mode"] in ("file", "folder")
+        missing = [drive for source in self.store.sources() if source["mode"] in ("file", "folder", "database")
+                   and not (source["kind"] in others.APPS and others.APPS[source["kind"]].server)
                    for drive in drives.missing(self.store.song_locations(source["id"]))]
         return {"drives": [dataclasses.asdict(drive) for drive in dict.fromkeys(missing)]}
 
@@ -404,6 +481,11 @@ class Api:
             return LastFm(source["path"], key, stop=stop)
         if source["kind"] == "listenbrainz":
             return ListenBrainz(source["path"], stop=stop)
+        if source["kind"] == "plex":
+            def remember(connection: dict) -> None:
+                self.store.set_options(source["id"], plex=connection)
+                self._look_for_covers_again()
+            return Plex(source["options"]["plex"], stop=stop, remember=remember)
         raise UserError("That source can't be synced.")
 
     def add_account(self, kind: str, username: str, api_key: Optional[str] = None) -> dict:
@@ -424,11 +506,65 @@ class Api:
         if kind == "lastfm" and api_key and not lastfm.bundled_key():
             self.settings.update({"lastfm_api_key": api_key})
         source = self.store.add_source(kind, "account", account["name"], "online")
+        return {"expected": account["plays"], **self._first_sync(source["id"], account["name"])}
+
+    def _first_sync(self, source_id: int, name: str) -> dict:
         self.settings.update({"setup_done": True})
-        result = self.sync_sources(source_id=source["id"], keep_stop=True)
-        if self.store.source(source["id"]) is None:
-            raise UserError(f"{account['name']} was removed before its import finished.")
-        return {"source": self._source_json(source["id"]), "expected": account["plays"], **result}
+        result = self.sync_sources(source_id=source_id, keep_stop=True)
+        if self.store.source(source_id) is None:
+            raise UserError(f"{name} was removed before its import finished.")
+        return {"source": self._source_json(source_id), **result}
+
+    # Connecting Plex takes three steps, as the person signs in on Plex's own page in between.
+
+    def plex_sign_in(self) -> dict:
+        """Start signing in: returns the page where the person does it."""
+        known = next((s["options"].get("plex") for s in self.store.sources() if s["kind"] == "plex"), None) or {}
+        client = known.get("client") or (self._plex_sign_in or {}).get("client") or str(uuid.uuid4())
+        try:
+            code, page = plex.Account(client).new_code()
+        except SourceError as e:
+            raise UserError(str(e)) from e
+        self._plex_sign_in = {"client": client, "code": code, "token": None, "servers": []}
+        return {"url": page}
+
+    def plex_servers(self) -> dict:
+        """The servers to choose from, once the person has signed in; "waiting" until then."""
+        signing_in = self._plex_sign_in
+        if signing_in is None:
+            raise UserError("Sign in with Plex first.")
+        try:
+            token = signing_in["token"] or plex.Account(signing_in["client"]).token(signing_in["code"])
+            if token is None:
+                return {"waiting": True}
+            signing_in["token"] = token
+            signing_in["servers"] = plex.Account(signing_in["client"], token).servers()
+        except SourceError as e:
+            raise UserError(str(e)) from e
+        if not signing_in["servers"]:
+            raise UserError("This Plex account has no server of its own. TunesBack reads what you played from a "
+                            "server you own: one that's shared with you only shows its history to its owner.")
+        return {"servers": [{"id": s.id, "name": s.name, "online": s.online} for s in signing_in["servers"]]}
+
+    def connect_plex(self, server: str) -> dict:
+        """Read the history of one of those servers."""
+        signing_in = self._plex_sign_in or {}
+        chosen = next((s for s in signing_in.get("servers", []) if s.id == server), None)
+        if chosen is None:
+            raise UserError("Sign in with Plex first.")
+        self._cancel["sync"].clear()
+        try:
+            connection = plex.connect(chosen, signing_in["client"], signing_in["token"])
+        except SourceError as e:
+            raise UserError(str(e)) from e
+        source = self.store.add_source("plex", "account", chosen.id, "online")
+        self.store.set_options(source["id"], plex=connection)
+        self._look_for_covers_again()
+        return self._first_sync(source["id"], chosen.name)
+
+    def _plex_cover(self, location: str) -> Optional[tuple[str, dict[str, str]]]:
+        source = self.store.find_source("plex", location[len("plex://"):].partition("/")[0])
+        return plex.cover_request(source["options"]["plex"], location) if source else None
 
     def import_history(self, path: str, kind: str = "spotify") -> dict:
         """Import a downloaded listening history (Spotify)."""
@@ -481,6 +617,8 @@ class Api:
                                              "sync", f"{name}: {text}", source=sid),
                                          stop=self._cancel["sync"].is_set)
                     new += found
+                    if source["kind"] == "plex":
+                        self.store.set_options(source["id"], undated=service.undated)
                 except Stopped:
                     # What was fetched before the stop is kept.
                     stopped = True
@@ -546,8 +684,12 @@ class Api:
                                           "play_count", "first_play", "last_play")}
         out["name"] = source_name(source) if source else None
         out["counter"] = is_counter(source) if source else False
-        out["player"] = (source.get("options") or {}).get("player")
+        out["scrobbler"] = source.get("kind") in SCROBBLERS
         options = source.get("options") or {}
+        out["server"] = server_name(source)
+        out["player"] = options.get("player")
+        out["person"] = (options.get("database") or {}).get("listener")
+        out["undated"] = options.get("undated") or 0
         sync = options.get("sync") or {}
         out["complete"] = sync.get("complete", True) if source.get("mode") == "account" else True
         out["synced_back_to"] = sync.get("oldest")
@@ -585,6 +727,11 @@ class Api:
             raise Cancelled
         self._set_stage("analysis", text)
 
+    def coverage(self, period: Optional[dict] = None) -> dict:
+        """How much of a date range each source has, by source id (see recap.coverage)."""
+        start, end = self._dates(period)
+        return {"sources": {str(s["id"]): coverage(self.store, s, start, end) for s in self.store.sources()}}
+
     def analyze(self, end: Optional[int] = None, start: Optional[int] = None, sources: Optional[list] = None,
                 period: Optional[dict] = None, combine: str = "same") -> dict:
         """Build a recap: between two readings (`start`, `end` reading ids), or for a date
@@ -593,7 +740,10 @@ class Api:
             raise UserError("An analysis is already running.")
         self._cancel["analysis"].clear()
         try:
+            combine = "separate" if combine == "separate" else "same"
             report = self._readings_report(end, start) if end is not None else self._range_report(sources, period, combine)
+            self._stage("Working out your listening age…")
+            report.listening_age = self._listening_age(combine)
             self._stage("Done")
             with self._lock:
                 self._report = report
@@ -605,6 +755,13 @@ class Api:
             with self._lock:
                 self._progress["analysis"] = {"running": False, "stage": ""}
             self._analysis_lock.release()
+
+    def _listening_age(self, combine: str) -> Optional[ListeningAge]:
+        """From everything in the library, so it stays the same until something is added to it."""
+        key = (self.store.changes(), combine, datetime.now().year)
+        if self._age is None or self._age[0] != key:
+            self._age = key, listening_age(self.store, combine)
+        return self._age[1]
 
     def _readings_report(self, end: int, start: Optional[int]) -> Report:
         readings = {r["id"]: r for r in self.store.readings()}
@@ -629,12 +786,9 @@ class Api:
                            "covers": {"start": start_info["date"] if start_info else None, "end": end_info["date"]}}]
         return report
 
-    def _range_report(self, source_ids: Optional[list], period: Optional[dict], combine: str) -> Report:
-        everything = self.store.sources()
-        wanted = {int(i) for i in source_ids} if source_ids else {s["id"] for s in everything}
-        chosen = [s for s in everything if s["id"] in wanted]
-        if not chosen:
-            raise UserError("Pick a source first.")
+    @staticmethod
+    def _dates(period: Optional[dict]) -> tuple[Optional[datetime], Optional[datetime]]:
+        """A period from the page ({"start", "end"} as YYYY-MM-DD, both days included) as [start, end)."""
         period = period or {}
         try:
             start = datetime.strptime(period["start"], "%Y-%m-%d") if period.get("start") else None
@@ -643,7 +797,16 @@ class Api:
             raise UserError("Those dates don't look right.") from e
         if start and end and start >= end:
             raise UserError("The start of the period is after its end.")
-        report = build_recap(self.store, chosen, start, end, "separate" if combine == "separate" else "same", self._stage)
+        return start and max(start, datetime(1971, 1, 1)), end  # Windows can't count from before 1970
+
+    def _range_report(self, source_ids: Optional[list], period: Optional[dict], combine: str) -> Report:
+        everything = self.store.sources()
+        wanted = {int(i) for i in source_ids} if source_ids else {s["id"] for s in everything}
+        chosen = [s for s in everything if s["id"] in wanted]
+        if not chosen:
+            raise UserError("Pick a source first.")
+        start, end = self._dates(period)
+        report = build_recap(self.store, chosen, start, end, combine, self._stage)
         if not report.total_plays and not report.total_skips:
             raise UserError("There are no plays in that period. Try a longer one, or another source.")
         return report

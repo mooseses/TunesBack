@@ -1,6 +1,6 @@
 # TunesBack Privacy Policy
 
-*Effective October 23, 2026*
+*Effective December 31, 2026*
 
 ## Your music is nobody's business but yours.
 
@@ -20,6 +20,7 @@ TunesBack goes online only when you use a feature that needs to:
 
 - **Last.fm**: to read your scrobbles with the user name (and API key) you give it, and to fetch album covers.
 - **ListenBrainz**: to read your listens, with album covers from the Cover Art Archive.
+- **Plex**: to sign you in on plex.tv and find your server there, then to read what you played, and album covers, from the server itself. The sign-in is kept on this computer, and is only ever sent to Plex and to your server.
 - **GitHub**: to see whether there's a newer TunesBack, once a day and when you press Check for Updates. Nothing about you is sent; turn the daily check off in Settings.
 
 These requests go straight from your computer to those services. Like any website, they can see things such as your IP address and what was asked for, and their own privacy policies decide what happens next. **TunesBack can't control what they collect**, so please read their policies before you connect:
@@ -27,6 +28,7 @@ These requests go straight from your computer to those services. Like any websit
 - [Last.fm Privacy Policy](https://www.last.fm/legal/privacy)
 - [MetaBrainz Privacy Policy](https://metabrainz.org/privacy) (ListenBrainz and the Cover Art Archive)
 - [Spotify Privacy Policy](https://www.spotify.com/legal/privacy-policy/)
+- [Plex Privacy Policy](https://www.plex.tv/about/privacy-legal/)
 - [GitHub General Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) (update checks)
 
 Spotify is different: TunesBack never connects to it, and only reads the download you choose. Spotify's policy covers what it keeps and what it put in that download.
@@ -37,7 +39,7 @@ Wrapped cards are saved only where you save them. Once you post them, what happe
 
 ### Take it all back
 
-Remove a source on the Services or Library page and TunesBack deletes what it imported from it. To erase everything, quit TunesBack and delete its folders (the Dev space lists where they are).
+Remove a source on the Services or Library page and TunesBack deletes what it imported from it, and how it signed in. (Plex keeps its side of a sign-in until you remove TunesBack under Settings → Authorized Devices there.) To erase everything, quit TunesBack and delete its folders (the Dev space lists where they are).
 
 ### If this ever changes
 

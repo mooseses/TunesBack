@@ -22,6 +22,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from .conftest import track, write_library  # noqa: E402
 from .fake_app import END, START, USER  # noqa: E402
 from .fakes import listening  # noqa: E402
 
@@ -351,12 +352,11 @@ def test_connect_more_apps_from_services(page):
     page.locator('.nav-item[data-view="services"]').click()
     page.get_by_role("button", name="Connect more…").click()
     tiles = page.locator(".oobe-tile")
-    expect(tiles).to_have_count(12)
+    expect(tiles).to_have_count(8)
     page.shot("07-connect-more")
 
     assert [name for name, logo in tiles.evaluate_all(LOGOS) if not logo] == []
-    soon = [t.is_disabled() for t in tiles.all()]
-    assert soon == [False] * 6 + [True] * 6  # the ones you can connect are at the top
+    assert not any(t.is_disabled() for t in tiles.all())  # nothing's shown that can't be connected
 
     # Nothing is picked for you, and you can see what's connected already.
     expect(page.locator(".oobe-tile.picked")).to_have_count(0)
@@ -412,6 +412,189 @@ def test_wrapped_shows_the_recap_you_just_made(page):
     assert not page.problems, page.problems
 
 
+def choose_dates(page, start: str, end: str) -> None:
+    """In the recap's form (on the Library page, or behind the calendar button)."""
+    page.locator(".recap-form").get_by_role("button", name="Custom").click()
+    page.locator("#date-start").fill(start)
+    page.locator("#date-end").fill(end)
+
+
+def source_in_form(page, name: str):
+    return page.locator(".recap-form .source-row", has_text=name)
+
+
+def test_whether_a_library_scrobbles(page, app, browser):
+    """The only thing about adding sources up that can't be seen from them, so it's asked. Nothing else is."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.locator(".recap-form").get_by_role("button", name="All time").click()
+    for name in ("iTunes", "Last.fm", "ListenBrainz", "Spotify"):
+        source_in_form(page, name).locator("input").check()
+    adding_up = page.locator(".adding-up")
+    expect(adding_up).to_contain_text("Does iTunes send its plays to Last.fm or ListenBrainz?")
+    expect(adding_up.locator("[aria-pressed=true]")).to_have_text("Yes")
+    page.get_by_role("button", name="Generate recap").click()
+    once = count(page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I))).locator(".value").inner_text())
+    page.locator('.nav-item[data-view="setup"]').click()
+    adding_up.get_by_role("button", name="No").click()
+    page.shot("07-library-scrobbles")
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    assert count(page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I))).locator(".value").inner_text()) > once
+    page.locator('.nav-item[data-view="setup"]').click()
+    adding_up.get_by_role("button", name="Yes").click()
+    source_in_form(page, "iTunes").click()
+    expect(adding_up).to_have_text("Plays from Last.fm, ListenBrainz, and Spotify add up. A play that's in more than one of them counts once.")
+    with page.expect_response(lambda r: "update_settings" in r.url):  # a click is saved a moment later
+        source_in_form(page, "iTunes").click()
+    assert not page.problems, page.problems
+
+    # Beta 3 asked whether the sources record "separate" listening: that's a no.
+    page.evaluate("""import("/js/api.js").then(({ call }) => call("update_settings", { changes: { recap: { preset: "all", combine: "separate" } } }))""")
+    page = open_page(browser, app[0])
+    page.locator('.nav-item[data-view="setup"]').click()
+    expect(page.locator(".adding-up [aria-pressed=true]")).to_have_text("No")
+    page.close()
+
+
+def test_listening_age(page, app, browser):
+    """Worked out once, from everything there is: it's there from then on, whatever the recap is about."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="age"]').click()
+    expect(page.locator("#period-chip")).to_be_hidden()
+    stage = page.locator(".age-stage")
+    expect(stage).to_have_attribute("data-act", "intro")
+    page.get_by_role("button", name="Calculate").click()
+    expect(stage).to_have_attribute("data-act", "playing")
+    page.locator('.age-stage[data-act="done"]').wait_for(timeout=4000)
+    age = stage.locator(".age-value").inner_text()
+    assert 20 <= int(age) <= 90
+    expect(stage.locator(".age-why")).to_have_text(re.compile(
+        rf"^You play music from \d{{4}}–\d{{4}} the most\. If you were 18 back then, you'd be {age} now\.$"))
+    expect(stage.locator(".age-from")).to_contain_text("iTunes, Last.fm, ListenBrainz, and Spotify")
+    expect(stage.locator("[aria-live]")).to_have_text(re.compile(f"^Your listening age is {age}\\."))
+    expect(stage.locator(".age-steps")).to_be_hidden()  # folded until asked for
+    page.shot("08-age")
+    page.get_by_text("How it's calculated").click()
+    expect(stage.locator(".age-steps")).to_be_visible()
+    page.shot("08-age-how")
+    assert not page.problems, page.problems
+
+    page = open_page(browser, app[0])  # as after closing TunesBack: nothing but what it saved
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.locator(".recap-form").get_by_role("button", name="This year").click()
+    page.locator('.nav-item[data-view="age"]').click()
+    stage = page.locator(".age-stage")
+    expect(stage).to_have_attribute("data-act", "done")
+    expect(stage.locator(".age-value")).to_have_text(age)
+    expect(page.get_by_role("button", name="Calculate")).to_have_count(0)
+
+    page.get_by_role("button", name="Replay").click()
+    expect(stage).to_have_attribute("data-act", "playing")
+    page.locator('.age-stage[data-act="done"]').wait_for(timeout=4000)
+    expect(stage.locator(".age-value")).to_have_text(age)
+    assert not page.problems, page.problems
+    page.close()
+
+
+def test_choose_the_sources_of_a_recap(page, app):
+    """On the Library page: any mix of them, and a word about the ones that don't have the period."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    choose_dates(page, "2025-01-01", "2025-12-31")
+    expect(page.locator(".recap-form .source-row input:checked")).to_have_count(4)
+    alert = page.locator(".recap-alert")
+    expect(alert).to_contain_text("iTunes library has a single reading")
+    expect(alert).to_contain_text("Spotify has nothing from this period")
+    expect(source_in_form(page, "Spotify")).to_have_class(re.compile("gap"))
+    expect(source_in_form(page, "Last.fm")).not_to_have_class(re.compile("gap"))
+    page.wait_for_timeout(400)  # the timeline slides
+    page.shot("07-library")
+
+    # Leaving them out settles it. The last one ticked has to stay.
+    source_in_form(page, "Spotify").click()
+    source_in_form(page, "iTunes").click()
+    expect(alert).to_have_text(re.compile(r"^ListenBrainz only has Jun 1 – Dec 31, 2025 of this period\.The rest comes from Last\.fm\."))
+    source_in_form(page, "ListenBrainz").click()
+    expect(alert).to_have_count(0)
+    expect(source_in_form(page, "Last.fm").locator("input")).to_be_disabled()
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    chip = page.locator("#period-chip")
+    expect(chip).to_have_text("Jan 1, 2025 → Dec 31, 2025")
+    expect(chip.locator(".brand-icon")).to_have_count(1)
+    expect(chip.locator(".period-gap")).to_have_count(0)
+    plays = page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I)))
+    assert count(plays.locator(".value").inner_text()) == plays_in(listening(info_count(app), START, END), 2025)
+    assert not page.problems, page.problems
+
+
+def test_change_the_recap_from_the_calendar_button(page, app):
+    """The same choices without leaving the page you're on."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="charts"]').click()
+    chip, panel = page.locator("#period-chip"), page.locator(".period-panel")
+    chip.click()
+    expect(panel).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+
+    chip.click()
+    source_in_form(page, "Spotify").click()
+    choose_dates(page, "2024-01-01", "2024-12-31")
+    alert = panel.locator(".recap-alert")
+    expect(alert).to_contain_text("Last.fm only has Mar 1 – Dec 31, 2024 of this period")
+    page.wait_for_timeout(400)  # the timeline slides
+    page.shot("07-calendar-button")
+    panel.get_by_role("button", name="Update recap").click()
+    expect(panel).to_be_hidden()
+    expect(chip).to_have_text("Jan 1, 2024 → Dec 31, 2024")
+    expect(chip.locator(".brand-icon")).to_have_count(2)
+    expect(chip.locator(".period-gap")).to_be_visible()
+    expect(page.locator("#view-title")).to_have_text("Top charts")
+
+    # One click to the dates every source has.
+    chip.click()
+    alert.get_by_role("button", name="Use Mar 1 – Dec 31, 2024").click()
+    expect(alert).to_have_count(0)
+    expect(page.locator("#date-start")).to_have_value("2024-03-01")
+    panel.get_by_role("button", name="Update recap").click()
+    expect(chip).to_have_text("Mar 1, 2024 → Dec 31, 2024")
+    expect(chip.locator(".period-gap")).to_have_count(0)
+    assert not page.problems, page.problems
+
+
+def test_a_recap_of_one_library(page):
+    """Dates it has no readings for can't be recapped; its readings can always be."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    form = page.locator(".recap-form")
+    form.get_by_role("button", name="Last year").click()
+    source_in_form(page, "iTunes").click()
+    for name in ("Last.fm", "Spotify"):
+        source_in_form(page, name).click()
+    expect(page.locator(".recap-alert")).to_contain_text("iTunes library has a single reading")
+    go = page.get_by_role("button", name="Generate recap")
+    expect(go).to_be_disabled()
+    form.get_by_role("button", name="Two readings").click()
+    expect(page.locator(".recap-alert")).to_have_count(0)
+    expect(page.locator("#select-start option")).to_have_text(["The beginning"])
+    expect(page.locator("#select-end option")).to_have_count(1)
+    go.click()
+    page.locator(".widgets .kpi").first.wait_for()
+    expect(page.locator("#period-chip")).to_contain_text("All time up to")
+
+    # Everything back in, for the tests that follow.
+    page.locator('.nav-item[data-view="setup"]').click()
+    for name in ("Last.fm", "ListenBrainz", "Spotify"):
+        source_in_form(page, name).click()
+    expect(page.locator(".recap-form .source-row input:checked")).to_have_count(4)
+    form.get_by_role("button", name="All time").click()
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    assert not page.problems, page.problems
+
+
 def expect_visible(page, title: str) -> None:
     sync_api.expect(page.locator(".widgets .card-title, .widgets .label, .widgets h3", has_text=title).first).to_be_visible()
 
@@ -452,7 +635,7 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     page.locator('.nav-item[data-view="setup"]').click()
     rows = page.locator(".source-row")
     expect(rows.filter(has_text="Rockbox")).to_contain_text(f"{info['plays']['rockbox']} listens")
-    expect(rows.filter(has_text="foobar2000")).to_contain_text("1 reading")
+    expect(rows.filter(has_text="foobar2000")).to_contain_text("Only up to Mar 1, 2023")  # its export is that old
     page.wait_for_load_state("networkidle")
     expect(rows.filter(has_text="Rockbox")).to_be_visible()
     page.shot("10-library")
@@ -466,6 +649,247 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     assert count(foobar.locator(".service-stat", has_text="Plays").inner_text()) == info["plays"]["foobar2000"]
     page.shot("11-services")
     assert not page.problems, page.problems
+
+
+def test_plugging_in_a_player(page):
+    """With no player connected, set-up keeps looking, and moves on by itself when there's one."""
+    expect = sync_api.expect
+    connected, asked = [], []
+
+    def discover(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(json={"candidates": connected})
+
+    page.route("**/api/discover", discover)
+    page.evaluate("""async () => (await import("/js/app.js")).state.openSetup({ start: "rockbox", cancellable: true })""")
+    heading = page.locator(".oobe-heading")
+    expect(heading).to_have_text("Plug in your player")
+    expect(page.locator(".oobe-looking")).to_contain_text("Looking for it")
+    # A cable goes into an iPod, over and over; without motion it's simply plugged in.
+    picture = page.get_by_role("img", name="A cable from this computer going into an iPod")
+    expect(picture).to_be_visible()
+    moving = "p => p.getAnimations({ subtree: true }).length"
+    lit = "p => getComputedStyle(p.querySelector('.plug-lit')).opacity"
+    assert picture.evaluate(moving) > 5
+    page.emulate_media(reduced_motion="reduce")
+    assert picture.evaluate(moving) == 0 and picture.evaluate(lit) == "1"
+    page.shot("08b-plug-in-still")
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_timeout(3300)
+    page.shot("08b-plug-in")
+
+    # Looking again leaves the page alone: what's typed and opened stays.
+    path, help_ = page.get_by_label("Player drive"), page.locator(".oobe-help", has_text="nothing happens?")
+    help_.locator("summary").click()
+    path.fill("/media/me/IPO")
+    before = len(asked)
+    page.wait_for_timeout(4500)
+    assert len(asked) > before and all(a == {"kind": "rockbox"} for a in asked)
+    expect(path).to_have_value("/media/me/IPO")
+    expect(help_).to_have_attribute("open", "")
+
+    connected.append({"path": "/media/me/IPOD", "kind": "player", "note": "ipodvideo 4.0", "logs": ["playback"]})
+    expect(heading).to_have_text("We found your player")
+    expect(page.locator(".oobe-candidate.picked")).to_contain_text("ipodvideo 4.0")
+    page.get_by_role("button", name="Close set-up").click()
+    before = len(asked)
+    page.wait_for_timeout(2500)
+    assert len(asked) == before  # it doesn't go on looking behind your back
+    page.unroute("**/api/discover")
+    assert not page.problems, page.problems
+
+
+def test_sign_in_to_plex(page, app):
+    _, info = app
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="services"]').click()
+    page.get_by_role("button", name="Connect more…").click()
+    page.locator(".oobe-tile", has_text="Plex").click()
+    page.get_by_role("button", name="Continue").click()
+    page.shot("12-plex")
+    with page.context.expect_page() as popup:
+        page.get_by_role("button", name="Sign in with Plex").click()
+    expect(popup.value.locator("h1")).to_have_text("A pretend Plex sign-in page")
+    assert "code=longcode" in popup.value.url
+    expect(page.locator(".oobe-heading")).to_have_text("Continue in your browser")
+    page.shot("13-plex-waiting")
+    popup.value.close()
+
+    # It carries on by itself: there's one server, so nothing to choose.
+    page.locator(".oobe-heading", has_text="Got it!").wait_for()
+    assert count(page.locator(".oobe-lead").inner_text()) == info["plays"]["plex"]
+    expect(page.locator(".oobe-fine")).to_contain_text(f"{info['plays']['plex_counted']} more plays aren't in your recaps")
+    page.shot("14-plex-done")
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="See my stats").click()
+
+    page.locator('.nav-item[data-view="services"]').click()
+    card = page.locator(".service-card", has_text="Attic")
+    assert count(card.locator(".service-stat", has_text="Listens").inner_text()) == info["plays"]["plex"]
+    expect(card.locator(".service-undated")).to_contain_text("12 more plays aren't in your recaps")
+    card.scroll_into_view_if_needed()
+    page.shot("15-plex-service")
+    assert not page.problems, page.problems
+
+
+def test_choose_between_plex_servers(page):
+    """The screens for more than one server, and for a sign-in that stopped working."""
+    expect = sync_api.expect
+    page.route("**/api/plex_servers", lambda route: route.fulfill(json={"servers": [
+        {"id": "a", "name": "Attic", "online": False}, {"id": "b", "name": "Cabin", "online": True}]}))
+    page.route("**/api/connect_plex", lambda route: route.fulfill(json={"error": f"Asked for {route.request.post_data_json['server']}"}))
+    page.evaluate("""async () => (await import("/js/app.js")).state.openSetup({ start: "plex", cancellable: true })""")
+    with page.context.expect_page() as popup:
+        page.get_by_role("button", name="Sign in with Plex").click()
+    popup.value.close()
+    expect(page.locator(".oobe-candidate.picked")).to_contain_text("Cabin")  # the one that's on
+    page.shot("16-plex-servers")
+    page.locator(".oobe-candidate", has_text="Attic").click()
+    page.get_by_role("button", name="Use this server").click()
+    expect(page.locator(".oobe-result.error")).to_have_text("Asked for a")
+    page.unroute("**/api/plex_servers")
+    page.unroute("**/api/connect_plex")
+    page.get_by_role("button", name="Close set-up").click()
+    assert not page.problems, page.problems
+
+
+def test_connect_apps_that_have_no_tile(page, app):
+    """Others: an app it finds, a file from one it has never heard of, and a server two people use."""
+    _, info = app
+    expect = sync_api.expect
+    heading, lead = page.locator(".oobe-heading"), page.locator(".oobe-lead")
+    page.locator('.nav-item[data-view="services"]').click()
+    before = page.locator(".service-card").count()
+    page.get_by_role("button", name="Connect more…").click()
+    page.locator(".oobe-tile", has_text="Others").click()
+    page.get_by_role("button", name="Continue").click()
+
+    # Strawberry is on this computer, and TunesBack knows how it keeps things.
+    expect(page.locator(".oobe-candidate")).to_have_count(1)
+    expect(page.locator(".oobe-candidate")).to_contain_text("Strawberry")
+    assert page.locator(".oobe-candidate").evaluate_all(LOGOS)[0][1]
+    page.shot("17-others-found")
+    page.get_by_role("button", name="Use this library").click()
+    expect(heading).to_have_text("Got it!")
+    expect(lead).to_have_text("6 songs and 28 plays")
+    page.shot("18-others-done")
+
+    # An app it doesn't know: it says what it made of the file, and does nothing until told that's right.
+    page.get_by_role("button", name="Add another app").click()
+    expect(page.locator(".oobe-candidate")).to_have_count(0)  # Strawberry is connected now
+    page.shot("19-others-file")
+    path, use = page.get_by_label("The app's file"), page.get_by_role("button", name="Use this", exact=True)
+    path.fill(info["others"]["elisa"])
+    use.click()
+    expect(heading).to_have_text("Does this look right?")
+    songs = page.locator(".oobe-songs li")
+    expect(songs).to_have_count(5)
+    expect(songs.first).to_contain_text("Airbag")
+    expect(songs.first).to_contain_text("Radiohead · OK Computer")
+    expect(songs.first).to_contain_text("12 plays")
+    page.shot("20-others-look")
+    page.get_by_role("button", name="No, go back").click()
+    path.fill(info["spotify"])
+    use.click()
+    expect(heading).to_have_text("That didn't work")
+    path.fill(info["others"]["elisa"])
+    use.click()
+    page.get_by_role("button", name="Yes, add it").click()
+    expect(heading).to_have_text("Got it!")
+
+    page.get_by_role("button", name="Add another app").click()
+    path.fill(info["others"]["navidrome"])
+    use.click()
+    expect(heading).to_have_text("Whose plays are these?")
+    page.shot("21-others-people")
+    page.get_by_role("button", name="Me 28 plays").click()
+    page.get_by_role("button", name="Continue").click()
+    expect(heading).to_have_text("Got it!")
+    assert count(lead.inner_text()) == 40
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator(".oobe-summary li")).to_have_count(3)
+    page.get_by_role("button", name="See my stats").click()
+
+    page.locator('.nav-item[data-view="services"]').click()
+    cards = page.locator(".service-card")
+    expect(cards).to_have_count(before + 3)
+    assert count(cards.filter(has_text="Strawberry").locator(".service-stat", has_text="Plays").inner_text()) == 28
+    assert count(cards.filter(has_text="Navidrome · Me").locator(".service-stat", has_text="Listens").inner_text()) == 40
+    expect(cards.filter(has_text="elisaDatabase.db")).to_contain_text("Up to date")
+    cards.filter(has_text="Navidrome").scroll_into_view_if_needed()
+    page.shot("22-others-services")
+    page.locator('.nav-item[data-view="setup"]').click()
+    expect(page.locator(".source-row", has_text="Navidrome · Me")).to_contain_text("40 listens")
+    page.shot("23-others-library")
+    assert not page.problems, page.problems
+
+
+def test_a_library_read_many_times(browser, tmp_path):
+    """Exports of a few months, and a year they aren't from: said beforehand, with a way out."""
+    expect = sync_api.expect
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    for month in range(1, 7):
+        write_library(exports / f"{month}.xml", [track(1, "Airbag", plays=10 * month)], datetime(2024, month, 15))
+    home = tmp_path / "home"
+    home.mkdir()
+    with running(home, "--exports", str(exports)) as (url, _):
+        page = open_page(browser, url)
+        expect(page.locator("#period-chip")).to_have_text("Jan 15, 2024 → Jun 15, 2024")
+        page.locator('.nav-item[data-view="setup"]').click()
+        page.locator("#select-start").select_option(index=2)
+        page.locator("#select-end").select_option(index=3)
+        expect(page.locator(".source-row")).to_contain_text("Feb 15 – Apr 15, 2024")
+        page.locator(".recap-form").get_by_role("button", name="Last year").click()
+        expect(page.locator(".recap-alert")).to_contain_text("has nothing from this period. Its readings are from Jan 15 – Jun 15, 2024.")
+        expect(page.get_by_role("button", name="Generate recap")).to_be_disabled()
+        page.get_by_role("button", name="Use Jan 15 – Jun 15, 2024").click()
+        expect(page.locator(".recap-alert")).to_have_count(0)
+        expect(page.locator(".source-row")).to_contain_text("Jan 15 – Jun 15, 2024")
+        page.get_by_role("button", name="Generate recap").click()
+        expect(page.locator(".kpi", has_text="New plays").locator(".value")).to_have_text("50")
+        assert not page.problems, page.problems
+        page.context.close()
+
+
+@pytest.mark.parametrize("until, says", [
+    ((12, 31), "counts what you played Nov 1, {0} – Dec 31, {1}, which is more than this period."),
+    ((10, 1), "counts what you played Nov 1, {0} – Oct 1, {1}, not exactly this period."),
+])
+def test_plays_from_outside_the_period_are_marked(browser, tmp_path, until, says):
+    """A library read in November and then not until the year was over: part of its line isn't of that year."""
+    expect = sync_api.expect
+    year = datetime.now().year - 1
+    exports, home = tmp_path / "exports", tmp_path / "home"
+    exports.mkdir()
+    home.mkdir()
+    write_library(exports / "1.xml", [track(1, "Airbag", plays=10)], datetime(year - 1, 11, 1))
+    write_library(exports / "2.xml", [track(1, "Airbag", plays=30)], datetime(year, *until))
+    with running(home, "--exports", str(exports)) as (url, _):
+        page = open_page(browser, url)
+        page.locator('.nav-item[data-view="setup"]').click()
+        page.locator(".recap-form").get_by_role("button", name="Last year").click()
+        expect(page.locator(".recap-alert")).to_contain_text(says.format(year - 1, year))
+        page.wait_for_timeout(400)  # the timeline slides
+        outside = page.locator(".tl-extra:visible")
+        expect(outside).to_have_count(1)
+        line, mark, period = (page.locator(part).bounding_box() for part in (".tl-uses", ".tl-extra:visible", ".tl-band"))
+        assert mark["x"] == pytest.approx(line["x"], abs=1)
+        assert mark["x"] + mark["width"] == pytest.approx(period["x"], abs=1)
+        # At the smallest size of the window, the dates still fit: here and in the calendar button's panel.
+        page.set_viewport_size({"width": 980, "height": 660})
+        fits = "e => e.scrollWidth <= e.clientWidth"
+        assert page.locator(".source-text small").evaluate(fits)
+        page.locator('.nav-item[data-view="overview"]').click()
+        page.locator("#period-chip").click()
+        expect(page.locator("#period-panel .source-row")).to_contain_text(f"Nov 1, {year - 1}")
+        assert page.locator("#period-panel .source-text small").evaluate(fits)
+        # Dates the library does have, to the day: nothing is outside.
+        page.get_by_role("button", name=f"Use Nov 1, {year - 1}").click()
+        expect(page.locator(".recap-alert")).to_have_count(0)
+        expect(outside).to_have_count(0)
+        assert not page.problems, page.problems
+        page.context.close()
 
 
 def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):

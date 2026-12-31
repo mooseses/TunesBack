@@ -32,32 +32,33 @@ class ListenBrainz:
     def newer(self, after: int) -> Iterator[list[Play]]:
         # With min_ts, ListenBrainz returns the listens right after it: walk forward.
         while True:
-            plays = self._batch(min_ts=after)
+            plays, full = self._batch(min_ts=after)
             if not plays:
                 return
             yield plays
             newest = max(p.played_at for p in plays)
-            if newest <= after:
-                return
-            after = newest
+            # min_ts is exclusive, and the page can have ended in the middle of its last second: fetch that
+            # second again. (Unless the whole page is within one second: then step past it.)
+            after = newest - 1 if full and newest - 1 > after else newest
 
     def older(self, before: Optional[int]) -> Iterator[list[Play]]:
         while True:
             # max_ts is exclusive; include the boundary second so nothing at it is missed.
-            plays = self._batch(max_ts=before + 1 if before is not None else None)
+            plays, full = self._batch(max_ts=before + 1 if before is not None else None)
             if not plays:
                 return
             yield plays
             oldest = min(p.played_at for p in plays)
             if before is not None and oldest >= before:
-                if len(plays) < PAGE_SIZE:
+                if not full:
                     return
                 oldest = before - 1  # a whole page within one second: step past it
             before = oldest
 
-    def _batch(self, **bounds) -> list[Play]:
+    def _batch(self, **bounds) -> tuple[list[Play], bool]:
+        """A page of listens, and whether it was a full one (there may be more)."""
         listens = self._get("listens", count=PAGE_SIZE, **bounds).get("listens") or []
-        return [p for p in map(_play, listens) if p is not None]
+        return [p for p in map(_play, listens) if p is not None], len(listens) >= PAGE_SIZE
 
 
 def _play(listen: dict) -> Optional[Play]:

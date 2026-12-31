@@ -7,11 +7,14 @@ import http.client
 import logging
 import os
 import threading
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import mutagen
 from PIL import Image
@@ -54,12 +57,18 @@ def _folder_art(path: str) -> Optional[bytes]:
     return None
 
 
-# Covers from online services (Last.fm, the Cover Art Archive) are kept here once downloaded.
+# Covers from online services (Last.fm, the Cover Art Archive) and Plex servers are kept here once downloaded.
 REMOTE_CACHE: Optional[Path] = None
+# A Plex server only shows its covers to who's signed in. Their locations (plex://<server>/…) say
+# neither where the server is nor how to sign in: this gives the address and headers to ask with.
+PRIVATE_COVER: Optional[Callable[[str], Optional[tuple[str, dict[str, str]]]]] = None
+# Hosts that didn't answer, and when: covers are asked for by the dozen, and shouldn't each wait for one that's off.
+_unreachable: dict[str, float] = {}
+_TRY_AGAIN_SECONDS = 30
 
 
 def is_remote(location: Optional[str]) -> bool:
-    return bool(location) and location.startswith(("https://", "http://"))
+    return bool(location) and location.startswith(("https://", "http://", "plex://"))
 
 
 def _remote_bytes(url: str) -> Optional[bytes]:
@@ -74,12 +83,23 @@ def _remote_bytes(url: str) -> Optional[bytes]:
         except OSError:
             pass
     from ..sources.http import USER_AGENT, ssl_context
+    address, headers = url, {}
+    if url.startswith("plex://"):
+        found = PRIVATE_COVER(url) if PRIVATE_COVER else None
+        if found is None:
+            return None
+        address, headers = found
+    host = urllib.parse.urlsplit(address).netloc
+    if time.monotonic() - _unreachable.get(host, float("-inf")) < _TRY_AGAIN_SECONDS:
+        return None
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT, **headers})
         with urllib.request.urlopen(request, timeout=10, context=ssl_context()) as response:
             data = response.read(5_000_000)
     except (OSError, ValueError, http.client.HTTPException) as e:
         log.debug("Couldn't download artwork %s: %s", url, e)
+        if isinstance(e, OSError) and not isinstance(e, urllib.error.HTTPError):
+            _unreachable[host] = time.monotonic()
         return None
     if not _is_image(data):
         # An error page answered with 200, a cut-off download: not kept, so it's tried again later.

@@ -50,9 +50,9 @@ class DryRun:
         self.would_save = changes
         return changes
 
-    def existing_plays(self, source_id: int, start: int, end: int) -> set:
+    def existing_plays(self, source_id: int, start: int, end: int) -> dict:
         if self.fresh or self.source_id is None:
-            return set()
+            return {}
         return self.store.existing_plays(self.source_id, start, end)
 
     def remove_plays(self, source_id: int, plays) -> int:
@@ -64,7 +64,7 @@ class DryRun:
         if len(self.batches) >= self.limit:
             raise LimitReached
         low, high = min(p.played_at for p in plays), max(p.played_at for p in plays)
-        stored = self.store.existing_plays(self.source_id, low, high) if self.source_id is not None else set()
+        stored = self.store.existing_plays(self.source_id, low, high) if self.source_id is not None else {}
         new = sum((p.played_at, play_key(p)) not in stored for p in plays)
         self.batches.append({"plays": len(plays), "new": new, "oldest": _iso(low), "newest": _iso(high)})
         self.plays += len(plays)

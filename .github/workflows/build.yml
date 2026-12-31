@@ -431,13 +431,20 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # Before a release: TunesBack against the real Rockbox, ListenBrainz and so on.
+  services:
+    name: Real services
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/main')
+    uses: ./.github/workflows/services.yml
+    secrets: inherit  # the Last.fm key
+
   # Publishes a GitHub release with every download, notes from CHANGELOG.md and checksums:
   # run the workflow on main with "Publish a release", or push a tag like v2.0.0-beta.1.
   # Pre-release versions (betas, release candidates) are published as pre-releases.
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/main')
-    needs: [build, linux-packages, flatpak]
+    needs: [build, linux-packages, flatpak, services]
     runs-on: ubuntu-latest
     permissions:
       contents: write

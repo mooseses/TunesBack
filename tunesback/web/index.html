@@ -31,7 +31,10 @@
         <div class="topbar-title">
           <button class="sidebar-toggle" id="show-sidebar" aria-label="Show sidebar" title="Show sidebar" hidden></button>
           <h1 id="view-title">Library</h1>
-          <button class="period-chip" id="period-chip" hidden></button>
+          <div class="period-menu">
+            <button class="period-chip" id="period-chip" aria-haspopup="dialog" aria-expanded="false" hidden></button>
+            <div class="popover period-panel" id="period-panel" role="dialog" aria-label="Period and sources" hidden></div>
+          </div>
         </div>
         <div class="topbar-actions" id="topbar-actions"></div>
       </header>

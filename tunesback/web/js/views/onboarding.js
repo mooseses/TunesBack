@@ -3,8 +3,9 @@
 //
 // After "Which music apps do you use?", each app you picked adds its own
 // steps: iTunes looks for the library on this computer or a network drive,
-// Last.fm and ListenBrainz ask for a user name, Spotify for its download,
-// foobar2000 for its exported statistics, Rockbox for the player's drive.
+// Last.fm and ListenBrainz ask for a user name, Plex to sign in on its own page
+// and which server to read, Spotify for its download, foobar2000 for its exported statistics, Rockbox for the player's drive,
+// and Others for any other app's own file.
 // If the songs of a library you added are on a drive that isn't connected, a
 // last step helps you connect it.
 
@@ -12,6 +13,7 @@ import { openPrivacy, serviceNote } from "../about.js";
 import { brandIcon } from "../brands.js";
 import { call } from "../api.js";
 import { state } from "../app.js";
+import { plugPicture } from "../plug.js";
 import { h, icon, number, relativeTime, shortDate } from "../util.js";
 import { connectDrive, missingDrives } from "./drives.js";
 
@@ -19,9 +21,11 @@ const STEPS_FOR = {
   itunes: ["location", "find", "history"],
   lastfm: ["lastfm"],
   listenbrainz: ["listenbrainz"],
+  plex: ["plex"],
   spotify: ["spotify"],
   foobar2000: ["foobar2000"],
   rockbox: ["rockbox"],
+  others: ["others"],
 };
 const LINKS = {
   spotifyPrivacy: "https://www.spotify.com/account/privacy/",
@@ -32,12 +36,14 @@ let flow = null;
 let onFinish = null;
 
 /**
- * Show set-up. `start: "apps"` skips the welcome, to connect more apps later.
+ * Show set-up. `start: "apps"` skips the welcome, to connect more apps later; an app's id
+ * goes straight to that one.
  */
 export function openOnboarding({ start = "welcome", finish, cancellable = false } = {}) {
   onFinish = finish;
+  const only = STEPS_FOR[start];
   flow = {
-    start, step: start, apps: new Set(state.sources.length ? [] : ["itunes"]), queue: [], location: "local", root: "", catalog: [], lastfmKey: true,
+    start, step: only?.[0] ?? start, apps: new Set(only ? [start] : state.sources.length ? [] : ["itunes"]), queue: only ?? [], location: "local", root: "", catalog: [], lastfmKey: true,
     lastfmKeyUrl: "", search: "idle", candidates: [], selected: null, reading: null, error: null, imported: null,
     accounts: {}, added: [], cancellable, drives: null, driveView: null,
   };
@@ -68,7 +74,7 @@ function cancel() {
   if (flow.added.length) onFinish?.();
 }
 
-const order = () => [...(flow.start === "apps" ? [] : ["welcome"]), "apps", ...flow.queue, "done"];
+const order = () => [...(flow.start === "welcome" ? ["welcome"] : []), "apps", ...flow.queue, "done"];
 
 async function go(step) {
   if (step === "done" && await drivesToConnect()) step = "drive";
@@ -83,7 +89,7 @@ async function go(step) {
 /** Once, when the libraries are in: are their songs there? If not, connecting the drive is one more step. */
 async function drivesToConnect() {
   if (flow.drives) return flow.drives.length > 0;
-  const addedLibrary = flow.reading || flow.accounts.foobar2000?.result;
+  const addedLibrary = flow.reading || flow.accounts.foobar2000?.result || flow.accounts.others?.result;
   if (!addedLibrary) return false;
   const giveUp = new Promise((resolve) => setTimeout(resolve, 8000, [])); // a drive that has stopped answering
   flow.drives = await Promise.race([missingDrives(), giveUp]);
@@ -113,7 +119,7 @@ const previous = () => order()[order().indexOf(flow.step) - 1] ?? "apps";
 
 function show(direction = "forward") {
   const body = { welcome, apps, location, find, history, lastfm: () => account("lastfm"),
-    listenbrainz: () => account("listenbrainz"), spotify, foobar2000: foobar, rockbox: player, drive, done }[flow.step]();
+    listenbrainz: () => account("listenbrainz"), plex, spotify, foobar2000: foobar, rockbox: player, others, drive, done }[flow.step]();
   const page = h(`div.oobe-step.enter-${direction}`, body);
   const dots = ["apps", ...flow.queue];
   const progress = dots.length > 1 && dots.includes(flow.step) && h("div.oobe-progress", { "aria-label": `Step ${dots.indexOf(flow.step) + 1} of ${dots.length}` },
@@ -151,27 +157,21 @@ function welcome() {
 }
 
 function apps() {
-  const catalog = flow.catalog.length ? flow.catalog : [{ id: "itunes", name: "iTunes / Apple Music", blurb: "", available: true }];
-  const connected = new Set(state.sources.map((s) => s.kind));
+  const catalog = flow.catalog.length ? flow.catalog : [{ id: "itunes", name: "iTunes / Apple Music", blurb: "" }];
+  const connected = new Set(state.sources.map((s) => (s.mode === "database" || s.kind === "musicbee" ? "others" : s.kind)));
   const tiles = catalog.map((source) => {
     const picked = flow.apps.has(source.id);
-    const tile = h(`button.oobe-tile${picked ? ".picked" : ""}${source.available ? "" : ".soon"}`, {
-      type: "button", "aria-pressed": source.available ? String(picked) : null, disabled: !source.available,
-      title: source.available ? null : `${source.name} support is coming soon`,
-    },
+    const tile = h(`button.oobe-tile${picked ? ".picked" : ""}`, { type: "button", "aria-pressed": String(picked) },
       brandIcon(source.id, 40),
       h("span.oobe-tile-text", h("b", source.name),
-        connected.has(source.id) ? h("small.oobe-connected", "Connected") : source.blurb && h("small", source.blurb),
-        !source.available && h("span.oobe-soon", "Coming Soon!")),
-      source.available && h("span.oobe-check", icon("check")));
-    if (source.available) {
-      tile.addEventListener("click", () => {
-        if (flow.apps.has(source.id)) flow.apps.delete(source.id); else flow.apps.add(source.id);
-        tile.classList.toggle("picked");
-        tile.setAttribute("aria-pressed", String(flow.apps.has(source.id)));
-        cta.disabled = !flow.apps.size;
-      });
-    }
+        connected.has(source.id) ? h("small.oobe-connected", "Connected") : source.blurb && h("small", source.blurb)),
+      h("span.oobe-check", icon("check")));
+    tile.addEventListener("click", () => {
+      if (flow.apps.has(source.id)) flow.apps.delete(source.id); else flow.apps.add(source.id);
+      tile.classList.toggle("picked");
+      tile.setAttribute("aria-pressed", String(flow.apps.has(source.id)));
+      cta.disabled = !flow.apps.size;
+    });
     return tile;
   });
   const cta = h("button.btn.btn-primary", {
@@ -414,13 +414,40 @@ const ACCOUNTS = {
   },
 };
 
-function account(kind) {
-  const info = ACCOUNTS[kind];
-  const a = (flow.accounts[kind] ||= { status: "form", username: "", apiKey: "", error: null, result: null, stage: "" });
+/** Import the history of an account being connected (by `connect`), following how far it gets. */
+async function importAccount(kind, name, a, connect) {
+  a.status = "syncing";
+  a.error = null;
+  a.stage = "";
+  show("none");
+  const poll = setInterval(async () => {
+    const p = await call("progress", { channel: "sync" });
+    if (p.running && p.stage && a.status === "syncing" && a.stage !== "Stopping…") {
+      a.stage = p.stage;
+      const line = root.querySelector(".oobe-stage");
+      if (line) line.textContent = p.stage;
+    }
+  }, 400);
+  const result = await connect();
+  clearInterval(poll);
+  if (!result.error && result.problems?.length && !result.source.play_count) result.error = result.problems[0].error;
+  if (result.error) {
+    a.status = "form";
+    a.error = result.error;
+  } else {
+    a.status = "done";
+    a.result = result;
+    flow.added.push(`${number(result.source.play_count)} listens from ${name}`);
+  }
+  if (flow.step === kind) show("none");
+}
+
+/** The import under way, or how it went; null before it starts. */
+function accountImport(kind, name, a) {
   if (a.status === "syncing") {
     return h("div.oobe-center",
       h("div.spinner.oobe-spinner"),
-      h("h2.oobe-heading", `Importing your ${info.name} history…`),
+      h("h2.oobe-heading", `Importing your ${name} history…`),
       h("p.oobe-sub.oobe-stage", a.stage || "Connecting…"),
       h("p.oobe-fine", "Long histories take a few minutes. You can stop at any time: TunesBack keeps what it has and carries on next time."),
       h("button.btn", { onclick: () => { a.stage = "Stopping…"; call("cancel", { channel: "sync" }); show("none"); } }, "Stop for now"));
@@ -435,8 +462,22 @@ function account(kind) {
       h("p.oobe-sub", r.stopped || !r.source.complete
         ? "TunesBack will fetch the rest of your history the next time it opens."
         : "New listens are fetched each time you open TunesBack."),
+      r.source.undated > 0 && h("p.oobe-fine", undatedNote(r.source.undated)),
       h("button.btn.btn-primary.btn-large.oobe-cta", { onclick: () => go(next()) }, "Continue", icon("arrow")));
   }
+  return null;
+}
+
+/** Plays Plex's library counted that aren't in its history. */
+export const undatedNote = (count) => count === 1
+  ? "One more play isn't in your recaps, because Plex counted it without noting when it was."
+  : `${number(count)} more plays aren't in your recaps, because Plex counted them without noting when they were.`;
+
+function account(kind) {
+  const info = ACCOUNTS[kind];
+  const a = (flow.accounts[kind] ||= { status: "form", username: "", apiKey: "", error: null, result: null, stage: "" });
+  const underWay = accountImport(kind, info.name, a);
+  if (underWay) return underWay;
   const needsKey = kind === "lastfm" && !flow.lastfmKey;
   const user = h("input.input", {
     id: `oobe-${kind}-user`, type: "text", value: a.username, placeholder: info.placeholder, spellcheck: "false",
@@ -448,32 +489,8 @@ function account(kind) {
     oninput: (e) => { a.apiKey = e.target.value; update(); },
   });
   const connect = h("button.btn.btn-primary", {
-    onclick: async () => {
-      a.status = "syncing";
-      a.error = null;
-      a.stage = "";
-      show("none");
-      const poll = setInterval(async () => {
-        const p = await call("progress", { channel: "sync" });
-        if (p.running && p.stage && a.status === "syncing" && a.stage !== "Stopping…") {
-          a.stage = p.stage;
-          const line = root.querySelector(".oobe-stage");
-          if (line) line.textContent = p.stage;
-        }
-      }, 400);
-      const result = await call("add_account", { kind, username: a.username, api_key: needsKey ? a.apiKey : null });
-      clearInterval(poll);
-      if (!result.error && result.problems?.length && !result.source.play_count) result.error = result.problems[0].error;
-      if (result.error) {
-        a.status = "form";
-        a.error = result.error;
-      } else {
-        a.status = "done";
-        a.result = result;
-        flow.added.push(`${number(result.source.play_count)} listens from ${info.name}`);
-      }
-      if (flow.step === kind) show("none");
-    },
+    onclick: () => importAccount(kind, info.name, a,
+      () => call("add_account", { kind, username: a.username, api_key: needsKey ? a.apiKey : null })),
   }, "Connect");
   const update = () => { connect.disabled = !a.username.trim() || (needsKey && !a.apiKey.trim()); };
   update();
@@ -501,6 +518,76 @@ function openLink(event, url) {
   if (!state.info.desktop) return;
   event.preventDefault();
   call("open_url", { url });
+}
+
+// ---------- Plex ----------
+
+function plex() {
+  const a = (flow.accounts.plex ||= { status: "form", url: "", servers: [], selected: null, error: null, result: null, stage: "" });
+  const underWay = accountImport("plex", "Plex", a);
+  if (underWay) return underWay;
+  const use = (server) => importAccount("plex", "Plex", a, () => call("connect_plex", { server }));
+  const openPage = () => (state.info.desktop ? call("open_url", { url: a.url }) : window.open(a.url, "_blank", "noreferrer"));
+
+  // Plex's page can't come back to TunesBack, so TunesBack keeps asking until the person has said yes there.
+  const signIn = async () => {
+    const attempt = a.attempt = {};
+    const current = () => a.attempt === attempt && flow.accounts.plex === a && !root.hidden;
+    const settle = (changes) => {
+      Object.assign(a, changes);
+      if (flow.step === "plex") show("none");
+    };
+    settle({ status: "waiting", error: null });
+    const started = await call("plex_sign_in");
+    if (!current()) return;
+    if (started.error) return settle({ status: "form", error: started.error });
+    a.url = started.url;
+    openPage();
+    while (current()) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (!current()) return;
+      const r = await call("plex_servers");
+      if (!current()) return;
+      if (r.waiting) continue;
+      a.attempt = null;
+      if (r.error) return settle({ status: "form", error: r.error });
+      if (r.servers.length === 1) return use(r.servers[0].id);
+      settle({ status: "servers", servers: r.servers, selected: (r.servers.find((s) => s.online) ?? r.servers[0]).id });
+    }
+  };
+
+  if (a.status === "waiting") {
+    return h("div.oobe-center",
+      h("div.oobe-radar", h("span"), h("span"), h("span"), icon("external")),
+      h("h2.oobe-heading", "Continue in your browser"),
+      h("p.oobe-sub", "Plex's own page is open there. Sign in and allow TunesBack, then come back here."),
+      h("div.oobe-footer-group.oobe-cta",
+        h("button.btn.btn-ghost", { onclick: () => { a.attempt = null; a.status = "form"; show("none"); } }, "Cancel"),
+        h("button.btn", { onclick: openPage }, icon("external"), "Open the page again")));
+  }
+  if (a.status === "servers") {
+    return [
+      h("h2.oobe-heading", "Which server has your music?"),
+      h("p.oobe-sub", "TunesBack reads what you played from it. You can add another one later."),
+      h("div.oobe-candidates", a.servers.map((s) => {
+        const card = h(`button.oobe-candidate${a.selected === s.id ? ".picked" : ""}`, { type: "button" },
+          h("span.oobe-radio"),
+          h("span.oobe-candidate-text", h("b", s.name), h("small", s.online ? "Online" : "Offline")));
+        card.addEventListener("click", () => { a.selected = s.id; show("none"); });
+        return card;
+      })),
+      footer(back(), h("button.btn.btn-primary", { onclick: () => use(a.selected) }, "Use this server")),
+    ];
+  }
+  return [
+    h("h2.oobe-heading", "Connect Plex"),
+    h("p.oobe-sub", "TunesBack reads the music you played from your own Plex server, Plexamp included, every song with the time you played it. It never changes anything there."),
+    serviceNote("plex"),
+    a.error && h("p.oobe-result.error", a.error),
+    footer(back(), h("div.oobe-footer-group",
+      h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
+      h("button.btn.btn-primary", { onclick: signIn }, "Sign in with Plex", icon("external")))),
+  ];
 }
 
 // ---------- Spotify ----------
@@ -626,6 +713,21 @@ function foobar() {
 
 // ---------- Rockbox ----------
 
+/** Look again every other second until a player is plugged in, while this step waits for one. */
+async function lookForPlayer(p) {
+  if (p.looking) return;
+  p.looking = true;
+  while (flow.accounts.rockbox === p && p.status !== "done" && !root.hidden) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (flow.accounts.rockbox !== p || flow.step !== "rockbox" || p.status !== "form" || root.hidden) continue;
+    const r = await call("discover", { kind: "rockbox" });
+    if (!r.candidates?.length || p.status !== "form") continue;
+    Object.assign(p, { status: "found", players: r.candidates, selected: r.candidates[0].path, error: null });
+    if (flow.step === "rockbox") show("none");
+  }
+  p.looking = false;
+}
+
 const RECORDS = { playback: "Playback log", scrobbler: "Scrobbler log", database: "Database" };
 
 function player() {
@@ -637,6 +739,7 @@ function player() {
       p.selected = p.players[0]?.path ?? null;
       p.status = p.players.length ? "found" : "form";
       if (flow.step === "rockbox") show("none");
+      if (p.status === "form") lookForPlayer(p);
     });
   }
   if (p.status === "searching") {
@@ -680,7 +783,7 @@ function player() {
     }
     if (flow.step === "rockbox") show("none");
   };
-  const help = h("details.oobe-help", { open: p.status === "form" },
+  const help = h("details.oobe-help",
     h("summary", "What does TunesBack read?"),
     h("ul",
       h("li", h("b", "The playback log"), " (Rockbox 4): Settings → Playback Settings → Logging. Every track you play, with its time."),
@@ -716,13 +819,142 @@ function player() {
     ];
   }
   return [
-    h("h2.oobe-heading", p.error ? "That didn't work" : "Connect your player"),
-    h("p.oobe-sub", p.error || "TunesBack couldn't see a Rockbox player. Plug it in and search again, or choose its drive."),
-    manual,
+    plugPicture(),
+    h("h2.oobe-heading", p.error ? "That didn't work" : "Plug in your player"),
+    h("p.oobe-sub", p.error || "Connect your iPod or other Rockbox player, and TunesBack finds it by itself."),
+    h("p.oobe-looking", h("span.spinner.small"), "Looking for it…"),
+    h("details.oobe-help", { open: !!p.error },
+      h("summary", "Plugged in, but nothing happens?"),
+      h("ul",
+        h("li", "If the player only charges, unplug it, then plug it in again without pressing any of its buttons."),
+        h("li", "In Rockbox, Settings → General Settings → System → USB Mode shouldn't be “Charge Only”."),
+        h("li", "Its drive has to show up on this computer. Choose it here if TunesBack doesn't notice it:")),
+      manual),
     help,
+    footer(back(), h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip for now")),
+  ];
+}
+
+// ---------- Others: any app that keeps its songs in a file ----------
+
+function others() {
+  const o = (flow.accounts.others ||= { status: "idle", found: [], added: new Set(state.sources.map((s) => s.path)), selected: null,
+    look: null, person: null, error: null, result: null });
+  const settle = (changes) => {
+    Object.assign(o, changes);
+    if (flow.step === "others") show("none");
+  };
+  const waiting = (iconName, title, text) => h("div.oobe-center",
+    iconName ? h("div.oobe-radar", h("span"), h("span"), h("span"), icon(iconName)) : h("div.spinner.oobe-spinner"),
+    h("h2.oobe-heading", title), h("p.oobe-sub", text));
+
+  const add = async (person = null) => {
+    settle({ status: "reading" });
+    const r = await call("add_library", { path: o.look.path, kind: "others", person });
+    if (r.error) return settle({ status: "choose", error: r.error });
+    o.added.add(r.source.path);
+    flow.added.push(r.source.play_count ? `${number(r.source.play_count)} listens from ${r.source.name}` : `${number(r.tracks)} songs from ${r.source.name}`);
+    settle({ status: "done", result: r, error: null });
+  };
+  /** Look inside a file. What TunesBack is sure of is added right away; the rest is for the person to say. */
+  const look = async (path, person = null) => {
+    if (!path) return;
+    settle({ status: "reading", error: null });
+    const r = await call("look_at_library", { path, person });
+    if (r.error) return settle({ status: "choose", error: r.error });
+    o.look = { ...r, path };
+    if (r.people.length > 1 && !person) return settle({ status: "people", person: r.people[0].id });
+    if (r.sure) return add(person);
+    settle({ status: "look", person });
+  };
+
+  if (o.status === "idle") {
+    o.status = "searching";
+    call("discover", { kind: "others" }).then((r) => {
+      const found = (r.candidates || []).filter((c) => !o.added.has(c.path));
+      settle({ status: "choose", found, selected: found[0]?.path ?? null });
+    });
+  }
+  if (o.status === "searching") return waiting("search", "Looking for music apps…", "Checking where they usually keep their libraries.");
+  if (o.status === "reading") return waiting(null, "Reading the library…", "This takes a moment for big ones.");
+  const chooseAgain = () => settle({ status: "choose", error: null });
+
+  if (o.status === "people") {
+    return [
+      h("h2.oobe-heading", "Whose plays are these?"),
+      h("p.oobe-sub", `Several people use this ${o.look.name}. Which one is you?`),
+      h("div.oobe-candidates", o.look.people.map((p) => {
+        const card = h(`button.oobe-candidate${o.person === p.id ? ".picked" : ""}`, { type: "button" },
+          h("span.oobe-radio"),
+          h("span.oobe-candidate-text", h("b", p.name), h("small", `${number(p.plays)} play${p.plays === 1 ? "" : "s"}`)));
+        card.addEventListener("click", () => settle({ person: p.id }));
+        return card;
+      })),
+      footer(h("button.btn.btn-ghost", { onclick: chooseAgain }, "Back"),
+        h("button.btn.btn-primary", { onclick: () => look(o.look.path, o.person) }, "Continue")),
+    ];
+  }
+  if (o.status === "look") {
+    const { songs, listens, name, app } = o.look;
+    const these = listens ? "the last songs you played" : "your most played songs";
+    return [
+      h("h2.oobe-heading", "Does this look right?"),
+      h("p.oobe-sub", app === "other"
+        ? `TunesBack hasn't seen a file like ${name} before, so it worked out by itself what's in it. These should be ${these}:`
+        : `This is what TunesBack found in ${name}. These should be ${these}:`),
+      h("ol.oobe-songs", songs.map((s) => h("li",
+        h("span.oobe-song", h("b", s.title), h("small", `${s.artist} · ${s.album}`)),
+        h("span.oobe-song-plays", s.at ? new Date(s.at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+          : `${number(s.plays)} play${s.plays === 1 ? "" : "s"}`)))),
+      footer(h("button.btn.btn-ghost", { onclick: chooseAgain }, "No, go back"),
+        h("button.btn.btn-primary", { onclick: () => add(o.person) }, "Yes, add it")),
+    ];
+  }
+  if (o.status === "done") {
+    const r = o.result;
+    return h("div.oobe-center",
+      h("div.oobe-success", icon("check")),
+      h("h2.oobe-heading", "Got it!"),
+      r.source.play_count
+        ? h("p.oobe-lead", h("b", number(r.source.play_count)), " listens since ", h("b", shortDate(new Date(r.source.first_play * 1000).toISOString())))
+        : h("p.oobe-lead", h("b", number(r.tracks)), " songs and ", h("b", number(r.plays)), " plays"),
+      h("p.oobe-sub", `From ${r.source.name}. TunesBack reads it again each time you open the app, and never changes anything in it.`),
+      h("div.oobe-footer-group.oobe-cta",
+        h("button.btn.btn-large", { onclick: () => settle({ status: "idle" }) }, icon("plus"), "Add another app"),
+        h("button.btn.btn-primary.btn-large", { onclick: () => go(next()) }, "Continue", icon("arrow"))));
+  }
+
+  const pathInput = h("input.input", { type: "text", placeholder: "Path to the app's file", spellcheck: "false", "aria-label": "The app's file" });
+  return [
+    h("h2.oobe-heading", o.error ? "That didn't work" : o.found.length > 1 ? "We found a few libraries" : o.found.length ? `We found ${o.found[0].name}` : "Add another app"),
+    h("p.oobe-sub", o.error || (o.found.length
+      ? "Use it if it's what you listen with, or choose another app's file."
+      : "Choose the file where your app keeps its songs and how often you played them. TunesBack works out what's in it.")),
+    o.found.length > 0 && h("div.oobe-candidates", o.found.map((c) => {
+      const card = h(`button.oobe-candidate${o.selected === c.path ? ".picked" : ""}`, { type: "button" },
+        h("span.oobe-radio"), brandIcon(c.app, 34),
+        h("span.oobe-candidate-text", h("b", c.name), h("small", { title: c.path }, c.path)));
+      card.addEventListener("click", () => settle({ selected: c.path }));
+      return card;
+    })),
+    state.info.desktop
+      ? h("div.oobe-options",
+        h("button.oobe-option", { type: "button", onclick: async () => look((await call("pick_file", { kind: "others" })).path) },
+          h("span.oobe-option-icon", icon("folder")), h("b", "Choose a file"), h("small", "A database, or an exported .xml, .json or .csv")))
+      : h("div.folder-row", pathInput, h("button.btn", { onclick: () => look(pathInput.value.trim()) }, "Use this")),
+    h("details.oobe-help", { open: !o.found.length },
+      h("summary", "Which file is it?"),
+      h("ul",
+        h("li", h("b", "Strawberry, Clementine, Rhythmbox, Kodi"), ": TunesBack finds it, if you use them on this computer."),
+        h("li", h("b", "MusicBee"), ": turn on Edit → Preferences → Library → “iTunes Music Library.xml”, then choose that file."),
+        h("li", h("b", "MediaMonkey"), ": MM5.DB, in %APPDATA%\\MediaMonkey5."),
+        h("li", h("b", "Navidrome"), ": navidrome.db, in the server's data folder."),
+        h("li", h("b", "Jellyfin"), ": jellyfin.db, in the server's data folder."),
+        h("li", h("b", "Any other app"), ": the database it keeps, or a list of your songs or listens that it exports.")),
+      h("p.hint", "TunesBack reads a copy of the file. It never changes the app's own.")),
     footer(back(), h("div.oobe-footer-group",
-      h("button.btn.btn-ghost", { onclick: () => go(next()) }, "Skip"),
-      again)),
+      h("button.btn.btn-ghost", { onclick: () => go(next()) }, o.result ? "Continue" : "Skip"),
+      o.found.length > 0 && h("button.btn.btn-primary", { disabled: !o.selected, onclick: () => look(o.selected) }, "Use this library"))),
   ];
 }
 

@@ -95,6 +95,9 @@ export function duration(ms, unit) {
   return value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** "A, B, and C", or with "disjunction" "A, B, or C". */
+export const list = (names, type = "conjunction") => new Intl.ListFormat(undefined, { type }).format(names);
+
 export const number = (n) => Number(n).toLocaleString();
 
 /** "Mar 3, 2025" from an ISO date or date-time. The calendar date is shown as written, never shifted by time zone. */
@@ -103,6 +106,12 @@ export function shortDate(iso) {
   const date = /^\d{4}-\d{2}-\d{2}/.test(text) && !/(Z|[+-]\d{2}:\d{2})$/.test(text)
     ? new Date(`${text.slice(0, 10)}T00:00:00Z`) : new Date(text);
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** "Mar 3 – Dec 30, 2026", from two ISO dates. */
+export function dateRange(start, end) {
+  const day = (text) => new Date(`${text.slice(0, 10)}T00:00:00Z`);
+  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).formatRange(day(start), day(end));
 }
 
 export function fileSize(bytes) {
@@ -140,6 +149,32 @@ export function showMessage(title, message) {
     h("div.dialog-foot", h("button.btn.btn-primary", { onclick: () => dialog.close() }, "OK")),
   );
   dialog.showModal();
+}
+
+let openedPopover = null; // only one is open at a time
+
+/** Open a panel under its button. A click elsewhere, Escape or closePopover() closes it. */
+export function openPopover(button, panel, { onClose } = {}) {
+  closePopover();
+  panel.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  const outside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) closePopover(); };
+  const escape = (e) => { if (e.key === "Escape") { closePopover(); button.focus(); } };
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", escape, true);
+  openedPopover = () => {
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", escape, true);
+    onClose?.();
+  };
+}
+
+export function closePopover() {
+  const close = openedPopover;
+  openedPopover = null;
+  close?.();
 }
 
 /** An in-app yes/no question; resolves to true when confirmed. */

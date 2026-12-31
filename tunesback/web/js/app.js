@@ -1,9 +1,10 @@
 import { call, setCardFlags } from "./api.js";
-import { h, icon, number, segmented, shortDate, showMessage, toast } from "./util.js";
+import { closePopover, h, icon, number, openPopover, segmented, showMessage, toast } from "./util.js";
 import { checkForUpdates, openAbout, showUpdate } from "./about.js";
 import { initSidebar, setNativeSidebar, toggleSidebar } from "./sidebar.js";
 import { initWindow, setTitleBarMenu } from "./window.js";
 import * as setup from "./views/setup.js";
+import * as period from "./views/period.js";
 import { remindAboutDrives } from "./views/drives.js";
 import { openOnboarding } from "./views/onboarding.js";
 import * as overview from "./views/overview.js";
@@ -31,9 +32,8 @@ export const state = {
   readings: [],
   readProblems: new Map(), // a library's path -> why it couldn't be read last time
   openSetup: (options) => openSetup(options),
-  mode: "compare",
-  startId: null,
-  endId: null,
+  startId: undefined, // for a library on its own, the readings to recap between (null: from the beginning)
+  endId: undefined,
   report: null,
   view: "setup",
   charts: { category: "songs", limit: 25, filter: "" },
@@ -132,16 +132,24 @@ function buildNav() {
   groups.manage.append(settingsButton);
 }
 
+/** The calendar button: the recap's period and sources. Its panel changes them (views/period.js). */
 function renderPeriodChip() {
   const chip = document.getElementById("period-chip");
   const report = state.report;
-  chip.hidden = !report || VIEWS[state.view].group !== "recap";
-  if (!report) return;
-  const text = report.mode === "compare"
-    ? `${shortDate(report.start_date)} → ${shortDate(report.end_date)}`
-    : `All time up to ${shortDate(report.end_date)}`;
-  chip.title = text;
-  chip.replaceChildren(icon("calendar"), h("span.period-text", text));
+  chip.hidden = !report || VIEWS[state.view].group !== "recap" || state.view === "age"; // that's about all time
+  if (chip.hidden) return;
+  const { title, parts } = period.periodSummary(report);
+  chip.title = title;
+  chip.replaceChildren(...parts);
+}
+
+function togglePeriodPanel() {
+  const chip = document.getElementById("period-chip");
+  const panel = document.getElementById("period-panel");
+  if (!panel.hidden) return closePopover();
+  const start = () => { closePopover(); runAnalysis(); };
+  panel.replaceChildren(period.recapForm({ label: "Update recap", compact: true, start }));
+  openPopover(chip, panel, { onClose: () => panel.replaceChildren() });
 }
 
 // The unit and ranking toggles live in the View popover and persist while you stay in a
@@ -168,7 +176,7 @@ function renderTopbarActions() {
     if (topbar.label) topbar.label.textContent = viewLabel();
     return;
   }
-  closeViewMenu();
+  closePopover();
   topbar = { key, unit: null, rank: null, label: null };
   actions.replaceChildren();
   if (!state.report || VIEWS[state.view].group !== "recap" || state.view === "age") return;
@@ -183,42 +191,20 @@ function renderTopbarActions() {
   actions.append(viewMenu());
 }
 
-let viewPopover = null;
-
 /** The View button: the current unit and ranking, with both toggles in a popover. */
 function viewMenu() {
   topbar.label = h("span.view-label", viewLabel());
-  const button = h("button.btn.view-button", { type: "button", "aria-haspopup": "true", "aria-expanded": "false", title: "Time unit and ranking" },
-    topbar.label, icon("chevron"));
-  const popover = h("div.view-popover", { role: "dialog", "aria-label": "View", hidden: true },
+  const popover = h("div.popover.view-popover", { role: "dialog", "aria-label": "View", hidden: true },
     topbar.unit && h("div.view-row", h("span.label", "Show time in"), topbar.unit),
     h("div.view-row", h("span.label", "Rank by"), topbar.rank));
-  const wrap = h("div.view-menu", button, popover);
-  button.addEventListener("click", () => (popover.hidden ? openViewMenu(wrap) : closeViewMenu()));
-  return wrap;
-}
-
-function openViewMenu(wrap) {
-  closeViewMenu();
-  const popover = wrap.querySelector(".view-popover");
-  popover.hidden = false;
-  wrap.querySelector(".view-button").setAttribute("aria-expanded", "true");
-  popover.querySelector("[aria-pressed=true]")?.focus();
-  const outside = (e) => { if (!wrap.contains(e.target)) closeViewMenu(); };
-  const escape = (e) => { if (e.key === "Escape") { closeViewMenu(); wrap.querySelector(".view-button").focus(); } };
-  document.addEventListener("pointerdown", outside, true);
-  document.addEventListener("keydown", escape, true);
-  viewPopover = { wrap, outside, escape };
-}
-
-function closeViewMenu() {
-  if (!viewPopover) return;
-  const { wrap, outside, escape } = viewPopover;
-  viewPopover = null;
-  wrap.querySelector(".view-popover").hidden = true;
-  wrap.querySelector(".view-button").setAttribute("aria-expanded", "false");
-  document.removeEventListener("pointerdown", outside, true);
-  document.removeEventListener("keydown", escape, true);
+  const button = h("button.btn.view-button", { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", title: "Time unit and ranking" },
+    topbar.label, icon("chevron"));
+  button.addEventListener("click", () => {
+    if (!popover.hidden) return closePopover();
+    openPopover(button, popover);
+    popover.querySelector("[aria-pressed=true]")?.focus();
+  });
+  return h("div.view-menu", button, popover);
 }
 
 // ---------- settings ----------
@@ -360,7 +346,7 @@ export function runCommand(id) {
       setup.refresh().then(() => { if (["setup", "services"].includes(state.view)) render(); });
       break;
     case "generate":
-      if (setup.canGenerate()) runAnalysis();
+      if (period.canGenerate()) runAnalysis();
       break;
     case "save_cards":
       navigate("wrapped");
@@ -405,7 +391,7 @@ const commandHooks = {
       const view = VIEWS[arg];
       return !!view && (!view.shown || view.shown()) && (view.group !== "recap" || !!state.report);
     }
-    if (kind === "generate") return setup.canGenerate();
+    if (kind === "generate") return period.canGenerate();
     if (kind === "import_exports" || kind === "refresh") return state.sources.length > 0;
     if (kind === "save_cards") return !!state.report;
     return true;
@@ -429,14 +415,15 @@ export function hideBusy() {
   busy.hidden = true;
 }
 
-/** Build the recap chosen on the Library page. `quiet` (at start-up): on failure, stay on the Library page. */
+/** Build the chosen recap, and show it: on the page you're on, or the Overview. `quiet` (at start-up): on
+ *  failure, stay on the Library page. */
 export async function runAnalysis({ quiet = false } = {}) {
   showBusy("Starting…", () => { busyText.textContent = "Cancelling…"; call("cancel"); });
   const poll = setInterval(async () => {
     const p = await call("progress");
     if (p.running && p.stage && !busy.hidden && busyText.textContent !== "Cancelling…") busyText.textContent = p.stage;
   }, 250);
-  const result = await call("analyze", setup.analysisRequest());
+  const result = await call("analyze", period.analysisRequest());
   clearInterval(poll);
   hideBusy();
 
@@ -451,7 +438,7 @@ export async function runAnalysis({ quiet = false } = {}) {
   state.selectedCards.clear();
   state.charts.filter = "";
   if (state.report.mode !== "compare" && state.charts.category === "new_finds") state.charts.category = "songs";
-  state.view = "overview";
+  if (VIEWS[state.view].group !== "recap") state.view = "overview";
   render({ entering: true });
 }
 
@@ -463,15 +450,17 @@ function openSetup(options = {}) {
 }
 
 async function showLibrary({ recap }) {
+  showBusy("Reading your library…");
   await setup.loadLibrary();
-  if (recap && setup.canGenerate()) await runAnalysis({ quiet: true });
+  hideBusy();
+  if (recap && period.canGenerate()) await runAnalysis({ quiet: true });
   else navigate("setup");
   if (!state.report) render({ entering: true });
 }
 
 async function init() {
   buildNav();
-  document.getElementById("period-chip").addEventListener("click", () => navigate("setup"));
+  document.getElementById("period-chip").addEventListener("click", togglePeriodPanel);
 
   const info = await call("state");
   if (info.error) return showMessage("TunesBack couldn't start", info.error);

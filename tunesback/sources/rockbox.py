@@ -18,6 +18,11 @@ The logs become listens; TunesBack keeps them, so a log that is emptied later
 loses nothing. The database fills in what the playback log doesn't say (it
 only has paths), and its play counts become readings, like an iTunes library.
 
+The playback log has the time a track ended, or was stopped; a listen is dated
+when it started. The scrobbler log should have the start, says its format, but
+Rockbox 4's plugin copies the playback log's time: a listen found only there
+(the playback log was gone before TunesBack read it) can be a song late.
+
 Times in both logs come from the player's clock, which has no time zone: its
 wall clock time, written as if it were UTC. They are taken to be in this
 computer's time zone. Players without a clock write no usable times; those
@@ -147,8 +152,10 @@ def merge_resumes(entries: Iterable[Entry]) -> tuple[list[Entry], set[int]]:
     the lines set aside, so the same lines in the scrobbler log can be set aside too."""
     kept: list[Entry] = []
     merged: set[int] = set()
-    # In time order: the scrobbler plugin writes the current log before older, rotated ones.
-    for entry in sorted(entries, key=lambda e: e.at):
+    # Each line once: the scrobbler plugin copies them into playback_old.log, and can be set to keep the originals.
+    lines = {(e.at, e.path, e.elapsed_ms): e for e in entries}
+    # In time order: it writes the current log before older, rotated ones.
+    for entry in sorted(lines.values(), key=lambda e: e.at):
         last = kept[-1] if kept else None
         carried_on = (entry.elapsed_ms or 0) - (last.elapsed_ms or 0) if last else 0
         # Carrying on takes at least as long as the extra it played (give or take the clock's second).
@@ -417,7 +424,8 @@ def _play(entry: Entry, resolver: _Resolver, root: str) -> Optional[Play]:
         entry.length_ms = entry.length_ms or tags.duration_ms
     else:
         return None
-    return Play.make(title, artist or "Unknown Artist", album, from_player_clock(entry.at, entry.utc),
+    started = from_player_clock(entry.at, entry.utc) - (entry.elapsed_ms or 0) // 1000
+    return Play.make(title, artist or "Unknown Artist", album, started,
                      ms_played=entry.elapsed_ms, skipped=entry.skipped, album_artist=album_artist,
                      duration_ms=entry.length_ms, location=_file_uri(root, entry.path) if entry.path else None,
                      clock=entry.at,
@@ -444,19 +452,26 @@ def read_logs(root: str, database: Optional[Database] = None, now: Optional[floa
                 log.warning("Can't read %s: %s", path, e)
 
     # The scrobbler plugin copies playback log lines into the scrobbler log with the same time:
-    # one listen, with the path and length from one and the tags from the other.
-    by_time = {e.at: e for e in played}
+    # one listen, with the path and length from one and the tags from the other. Two tracks can be
+    # logged in the same second (one ends and the next is skipped at once).
+    by_time: dict[int, list[Entry]] = {}
+    for entry in played:
+        by_time.setdefault(entry.at, []).append(entry)
     listens = []
     for entry in scrobbled:
         if entry.at in merged:
             continue
-        logged = by_time.pop(entry.at, None)
-        if logged is not None:
+        same_second = by_time.get(entry.at)
+        if same_second:
+            seconds = (entry.length_ms or 0) // 1000
+            logged = next((e for e in same_second if e.length_ms // 1000 == seconds and e.skipped == entry.skipped),
+                          same_second[0])
+            same_second.remove(logged)
             logged.title, logged.artist, logged.album = entry.title, entry.artist, entry.album
             logged.utc = entry.utc
             entry = logged
         listens.append(entry)
-    listens += by_time.values()
+    listens += (e for same_second in by_time.values() for e in same_second)
 
     latest = (now if now is not None else time.time()) + 24 * 3600
     resolver = _Resolver(root, database)

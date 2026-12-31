@@ -179,8 +179,8 @@ def test_listens_get_their_tags_from_the_database(player):
     player.play(player.songs[1], datetime(2025, 3, 1, 20, 7), elapsed_ms=60_000)  # skipped
     reading = rockbox.read_device(str(player.root))
     assert [(p.played_at, p.name, p.artist, p.album, p.genre, p.year, p.skipped, p.ms_played) for p in reading.plays] == [
-        (unix(datetime(2025, 3, 1, 20, 0)), "Airbag", "Radiohead", "OK Computer", "Rock", 1997, False, 200_000),
-        (unix(datetime(2025, 3, 1, 20, 7)), "Paranoid Android", "Radiohead", "OK Computer", "Rock", 1997, True, 60_000)]
+        (unix(datetime(2025, 3, 1, 19, 56, 40)), "Airbag", "Radiohead", "OK Computer", "Rock", 1997, False, 200_000),
+        (unix(datetime(2025, 3, 1, 20, 6)), "Paranoid Android", "Radiohead", "OK Computer", "Rock", 1997, True, 60_000)]
     assert reading.plays[0].location == (player.root / "Music/Radiohead/OK Computer/01 - Airbag.mp3").as_uri()
 
 
@@ -204,6 +204,63 @@ def test_a_player_without_a_clock(player):
     player.scrobbler_log.write_text("#AUDIOSCROBBLER/1.1\n#TZ/UNKNOWN\nA\tB\tC\t1\t200\tL\t0\t\n")
     reading = rockbox.read_device(str(player.root))
     assert reading.plays == [] and reading.undated == 2
+
+
+def test_a_listen_is_dated_when_the_song_started(player):
+    """Rockbox logs a track when it ends, at that time (seen in its simulator: tests/real)."""
+    airbag, android = player.songs[:2]
+    player.play(airbag, datetime(2025, 1, 1, 0, 1, 20))  # 3:20 long: it was New Year's Eve when it began
+    player.play(android, datetime(2025, 1, 1, 0, 2, 0), elapsed_ms=30_500)
+    player.scrobbler_log.write_text("#AUDIOSCROBBLER/1.1\n#TZ/UNKNOWN\n"
+                                    f"A\tB\tC\t1\t200\tL\t{wall_clock(datetime(2025, 1, 1, 9))}\t\n")
+    plays, _ = rockbox.read_logs(str(player.root))
+    assert [p.played_at for p in plays] == [
+        unix(datetime(2024, 12, 31, 23, 58)), unix(datetime(2025, 1, 1, 0, 1, 30)),
+        unix(datetime(2025, 1, 1, 9))]  # the scrobbler log alone: the time it has is the song's start
+    assert [p.clock for p in plays][0] == wall_clock(datetime(2025, 1, 1, 0, 1, 20))
+
+
+@pytest.mark.parametrize("scrobbler", [False, True])
+def test_two_tracks_logged_in_the_same_second(store, player, scrobbler):
+    """A song ends and the next is skipped (or the player switched off) at once."""
+    airbag, android = player.songs[:2]
+    end = datetime(2025, 5, 1, 12, 3, 20)
+    source = device(store, player)
+    player.play(airbag, end)
+    store.read_device(source)
+    player.play(android, end, elapsed_ms=600)
+    for _ in range(2):
+        store.read_device(source)
+        assert [(name, skipped) for _, name, _, skipped in stored(store, source)] == [("Airbag", 0), ("Paranoid Android", 1)]
+        if scrobbler:
+            player.run_scrobbler_plugin()
+
+
+def test_listens_stored_by_beta_3_get_the_time_the_song_started(tmp_path, player):
+    """Betas 2 and 3 kept the time a song ended. Correcting it happens once, and counts nothing again."""
+    path = tmp_path / "home" / "library.sqlite"
+    airbag, android = player.songs[:2]
+    end = datetime(2025, 5, 1, 12, 3, 20)
+    player.play(airbag, end)
+    player.play(android, datetime(2025, 5, 1, 12, 20), elapsed_ms=383_000)
+    store = LibraryStore(path)
+    source = device(store, player)
+    store.read_device(source)
+    right = stored(store, source)
+    with store._db:
+        store._db.execute("UPDATE plays SET played_at = played_at + ms_played / 1000")
+        store._db.execute("UPDATE plays SET clock = NULL WHERE id = 1")  # as Beta 2 stored it
+        store._db.execute("DELETE FROM meta WHERE key = 'listens_dated_at_start'")
+    assert stored(store, source) != right
+    for _ in range(2):
+        store.close()
+        store = LibraryStore(path)
+        assert stored(store, source) == right
+        store.read_device(source)
+        assert stored(store, source) == right
+        with store._db:  # an older TunesBack opened it in between, and wrote its version number
+            store._db.execute("PRAGMA user_version = 3")
+    store.close()
 
 
 def test_the_same_listen_in_both_logs_counts_once(player):
@@ -312,8 +369,11 @@ def test_a_scrobbler_log_in_utc_and_the_playback_log_agree(store, player):
 
 
 def as_beta_2(path, forget_clock=True):
-    """Turn a library into one written by Beta 2 (schema 2), or one Beta 2 opened since."""
+    """Turn a library into one written by Beta 2 (schema 2), or by Beta 3 and opened by Beta 2 since.
+    Both dated a player's listens when the song ended."""
     db = sqlite3.connect(path)
+    db.execute("UPDATE plays SET played_at = played_at + ms_played / 1000")
+    db.execute("DELETE FROM meta WHERE key = 'listens_dated_at_start'")
     if forget_clock:
         db.executescript("ALTER TABLE plays DROP COLUMN clock; DROP TABLE IF EXISTS meta;")
     db.execute("PRAGMA user_version = 2")
@@ -389,18 +449,18 @@ def test_any_history_counts_every_listen_exactly_once(tmp_path_factory, steps):
                 store.refresh(source)
             seen.add(listen.at)
         store.refresh(source)
-        stored_times = sorted(r[0] for r in stored(store, source))
+        stored_times = sorted(r[0] for r in store._db.execute("SELECT clock FROM plays WHERE source_id = ?", (source,)))
         # Every listen is there once at most (one deleted before TunesBack saw it can't be); none
         # is made up; and every one still on the player is there.
         assert len(stored_times) == len(set(stored_times))
-        assert set(stored_times) <= {rockbox.from_player_clock(at) for at in seen}
+        assert set(stored_times) <= seen
         on_player = set()
         for log in [player.dir / "playback_old.log", player.playback_log, *player.dir.glob("playback_0*.log")]:
             if log.exists():
                 on_player |= {e.at for e in rockbox.read_playback_log(str(log))}
         if player.scrobbler_log.exists():
             on_player |= {e.at for e in rockbox.read_scrobbler_log(str(player.scrobbler_log))}
-        assert {rockbox.from_player_clock(at) for at in on_player} <= set(stored_times)
+        assert on_player <= set(stored_times)
     finally:
         store.close()
 

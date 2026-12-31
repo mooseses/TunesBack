@@ -1,6 +1,9 @@
-"""TunesBack only reads from Last.fm, ListenBrainz and the other services: it never scrobbles,
+"""TunesBack only reads from Last.fm, ListenBrainz, Plex and the other services: it never scrobbles,
 loves, deletes or edits anything there. A bug on that path would damage someone's history
 for good, so these tests fail as soon as code that could write appears.
+
+One request isn't a plain read: signing in to Plex starts with asking plex.tv for a code. It
+belongs to nobody yet, and changes nothing of anyone's.
 
 If writing back is ever added on purpose, it needs its own tests (against the fakes in
 tests/fakes.py, which record any write in FakeService.writes) before these come off.
@@ -17,8 +20,11 @@ PACKAGE = Path(tunesback.__file__).parent
 WRITE_ENDPOINTS = re.compile(
     r"track\.(scrobble|updateNowPlaying|love|unlove|removeScrobble|addTags|removeTag)"
     r"|auth\.(getSession|getMobileSession|getToken)|api_sig"
-    r"|submit-listens|delete-listen|feedback/recording-feedback|/playlist/create",
+    r"|submit-listens|delete-listen|feedback/recording-feedback|/playlist/create"
+    r"|:/(scrobble|unscrobble|rate|timeline|progress)|/refresh\b|/playlists|api/v2/(users|friends|home)",
     re.IGNORECASE)
+# (file, what's asked for), as written there.
+SIGN_IN = ("sources/plex.py", "PLEX_TV + 'api/v2/pins?strong=true'")
 
 
 def sources():
@@ -33,14 +39,17 @@ def test_no_service_write_calls_are_named():
 
 
 def test_web_requests_only_get():
-    """No request is built with a body or a method other than GET."""
-    found = []
+    """No request is built with a body or a method other than GET, except the one for a sign-in code."""
+    found, sign_ins = [], 0
     for path, text in sources():
         for node in ast.walk(ast.parse(text)):
             if not isinstance(node, ast.Call):
                 continue
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             if name not in ("Request", "urlopen", "request", "HTTPConnection", "HTTPSConnection"):
+                continue
+            if node.args and (path.relative_to(PACKAGE).as_posix(), ast.unparse(node.args[0])) == SIGN_IN:
+                sign_ins += 1
                 continue
             for kw in node.keywords:
                 if kw.arg == "data" or (kw.arg == "method" and not (
@@ -49,6 +58,7 @@ def test_web_requests_only_get():
             if name == "urlopen" and len(node.args) > 1:
                 found.append(f"{path.relative_to(PACKAGE)}:{node.lineno} urlopen with a body")
     assert not found, found
+    assert sign_ins == 1
 
 
 def test_the_http_client_only_has_get():

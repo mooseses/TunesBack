@@ -3,8 +3,8 @@
 Spotify sends two kinds of download (Account → Privacy → Download your data):
 
 - "Extended streaming history": every stream since the account was made, in
-  Streaming_History_Audio_*.json files. Each entry has the end time (`ts`,
-  UTC), how long it played and whether it was skipped.
+  Streaming_History_Audio_*.json files (endsong_*.json until 2023). Each entry has
+  the end time (`ts`, UTC), how long it played and whether it was skipped.
 - "Account data": the past year only, in StreamingHistory_music_*.json (or
   StreamingHistory0.json in older downloads), with `endTime` and `msPlayed`.
 
@@ -27,13 +27,20 @@ from ..model import title_key
 from .plays import Play, SourceError
 
 MIN_PLAY_MS = 30_000
-_EXTENDED = re.compile(r"Streaming_History_Audio_.*\.json$", re.IGNORECASE)
-_ACCOUNT = re.compile(r"StreamingHistory(_music_\d+|\d+)\.json$", re.IGNORECASE)
+_HISTORY = re.compile(r"(Streaming_History_Audio_.*|endsong_\d+|StreamingHistory(_music_\d+|\d+))\.json$", re.IGNORECASE)
 
 
 def _wanted(name: str) -> bool:
     base = os.path.basename(name)
-    return bool(_EXTENDED.search(base) or _ACCOUNT.search(base))
+    return bool(_HISTORY.search(base)) and not base.startswith("._")  # macOS's own notes on a file
+
+
+def is_history(path: str) -> bool:
+    """Whether a file is one of a download's, by its name."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            return any(map(_wanted, archive.namelist()))
+    return _wanted(path)
 
 
 def _documents(path: str) -> Iterator[tuple[str, bytes]]:

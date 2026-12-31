@@ -13,7 +13,7 @@ def age_big(ctx: Ctx) -> None:
     c, t, d = ctx.c, ctx.t, ctx.d
     age = d.listening_age
     ctx.background()
-    y = ctx.header("My listening age")
+    y = ctx.header("My listening age", label="All time")
     bottom = ctx.footer()
     number = fit(str(age["age"]), t.number(ctx.s(560, 360)), ctx.inner)
     title = fit(f"Into the music of the {age['era_label']}", t.title(ctx.s(56, 40), max_lines=2), ctx.inner)
@@ -34,7 +34,7 @@ def age_era(ctx: Ctx) -> None:
     c, t, d = ctx.c, ctx.t, ctx.d
     age = d.listening_age
     ctx.background()
-    y = ctx.header("My listening age")
+    y = ctx.header("My listening age", label="All time")
     bottom = ctx.footer()
     era = fit(age["era_label"], t.headline(ctx.s(200, 130)), ctx.inner)
     top = y + ctx.s(80, 30)

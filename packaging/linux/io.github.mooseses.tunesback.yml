@@ -7,12 +7,17 @@ sdk: org.freedesktop.Sdk
 command: tunesback
 finish-args:
   - --share=ipc
-  - --share=network  # Last.fm, ListenBrainz, album covers, update checks
+  - --share=network  # Last.fm, ListenBrainz, Plex, album covers, update checks
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
   # Your iTunes/Apple Music library XML and the music files it points to (for artwork).
   - --filesystem=home:ro
+  # Other music apps' libraries. An app's own Flatpak folder isn't part of "home".
+  - --filesystem=~/.var/app/org.strawberrymusicplayer.strawberry:ro
+  - --filesystem=~/.var/app/org.clementine_player.Clementine:ro
+  - --filesystem=~/.var/app/org.gnome.Rhythmbox3:ro
+  - --filesystem=~/.var/app/tv.kodi.Kodi:ro
   # The same for music on USB drives and network shares, and showing a share in the file manager to sign in.
   - --filesystem=/media:ro
   - --filesystem=/run/media:ro

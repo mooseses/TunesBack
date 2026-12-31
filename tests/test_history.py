@@ -137,11 +137,10 @@ def test_recap_mixing_a_library_and_plays(store, library):
                     + [Play.make("Old", "Someone", "", ts(2023, 1, 1), ms_played=100_000)])
     sources = store.sources()
     year = (datetime(2025, 1, 1), datetime(2026, 1, 1))
-    same = build_recap(store, sources, *year, "same")
-    assert same.total_plays == 10  # iTunes' 10 plays win over Spotify's 6 of the same song
-    assert same.genres[0].title == "Rock" and same.timeline["total"] == 6
-    assert {s["kind"] for s in same.sources} == {"itunes", "spotify"}
-    assert build_recap(store, sources, *year, "separate").total_plays == 16
+    both = build_recap(store, sources, *year)
+    assert both.total_plays == 16  # iTunes' 10, and Spotify's 6 of the same song
+    assert both.genres[0].title == "Rock" and both.timeline["total"] == 6
+    assert {s["kind"] for s in both.sources} == {"itunes", "spotify"}
     spotify_only = build_recap(store, [s for s in sources if s["kind"] == "spotify"], None, None)
     assert spotify_only.total_plays == 7 and spotify_only.mode == "single"
     assert spotify_only.genres[0].title == "Rock"  # filled in from the library
@@ -239,6 +238,35 @@ def test_spotifys_two_downloads_count_each_listen_once(api, tmp_path, order):
     assert len(rows) == len(SPOTIFY_LISTENS) == source["play_count"]
     assert {r["album"] for r in rows} == {"Album"}  # the Extended history's copy, which knows more
     assert result["new"] >= 0
+
+
+@pytest.mark.parametrize("name", [
+    "Spotify Extended Streaming History/Streaming_History_Audio_2013-2015_0.json", "MyData/Streaming_History_Audio_2025.json",
+    "MyData/endsong_0.json", "MyData/endsong_12.json",  # what an Extended history had until 2023
+    "MyData/StreamingHistory0.json", "Spotify Account Data/StreamingHistory_music_0.json"])
+def test_every_name_spotify_has_given_its_files(api, tmp_path, name):
+    account, extended = spotify_downloads(tmp_path, SPOTIFY_LISTENS[:40])
+    contents = next((account if "StreamingHistory" in name else extended).iterdir()).read_bytes()
+    archive = tmp_path / "my_spotify_data.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("MyData/ReadMeFirst_ExtendedStreamingHistory.pdf", b"%PDF-1.4")
+        z.writestr("MyData/Streaming_History_Video_2024.json", "[]")
+        z.writestr(name, contents)
+    assert api.call("import_history", {"path": str(archive)})["new"] == 40
+
+
+def test_a_spotify_download_zipped_again_on_a_mac(api, tmp_path):
+    """macOS puts a "._" file beside each one, in the zip or on a drive that isn't a Mac's: not JSON."""
+    _, extended = spotify_downloads(tmp_path / "Spotify", SPOTIFY_LISTENS)
+    [history] = extended.iterdir()
+    apple_double = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        "
+    archive = tmp_path / "Spotify.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.write(history, f"Spotify/{history.name}")
+        z.writestr(f"__MACOSX/Spotify/._{history.name}", apple_double)
+    assert api.call("import_history", {"path": str(archive)})["new"] == len(SPOTIFY_LISTENS)
+    (extended / f"._{history.name}").write_bytes(apple_double)
+    assert api.call("import_history", {"path": str(extended)})["plays"] == len(SPOTIFY_LISTENS)
 
 
 def test_spotifys_two_downloads_in_one_folder(api, tmp_path):

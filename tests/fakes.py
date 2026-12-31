@@ -33,9 +33,12 @@ class FakeService:
 
     `faults` are checked before the handler: each is a function (path, query) -> (status, body),
     or None to let the request through. `fail()` adds the common ones.
+
+    `posts` are the paths that take a POST (signing in to Plex starts with one). The handler finds
+    X-Plex-… headers in its query too: Plex takes them either way.
     """
 
-    def __init__(self, handler: Callable[[str, dict], tuple]):
+    def __init__(self, handler: Callable[[str, dict], tuple], posts: tuple[str, ...] = ()):
         service = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -46,6 +49,7 @@ class FakeService:
                 url = urlsplit(self.path)
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 service.requests.append((url.path, query))
+                query = {**query, **{k: v for k, v in self.headers.items() if k.startswith("X-Plex-")}}
                 answer = next((a for a in (f(url.path, query) for f in list(service.faults)) if a), None)
                 status, body = answer or handler(url.path, query)
                 if isinstance(body, bytes):
@@ -69,13 +73,16 @@ class FakeService:
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
-            do_POST = do_PUT = do_PATCH = do_DELETE = refuse
+            def do_POST(self):
+                self.do_GET() if urlsplit(self.path).path in posts else self.refuse()
+
+            do_PUT = do_PATCH = do_DELETE = refuse
 
         self.requests: list = []
         self.writes: list = []  # (method, path, body) of every request that wasn't a GET
         self.faults: list[Callable[[str, dict], Optional[tuple]]] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
 
     def fail(self, status: int, body=None, times: int = 1,
@@ -177,8 +184,13 @@ def delete(listens: list, ts: int) -> None:
     listens[:] = [l for l in listens if (l.ts if isinstance(l, Listen) else l) != ts]
 
 
-def _by_time(listens: list[Union[int, Listen]]) -> dict[int, Union[int, Listen]]:
-    return {l.ts if isinstance(l, Listen) else l: l for l in listens}
+def _time(listen: Union[int, Listen]) -> int:
+    return listen.ts if isinstance(listen, Listen) else listen
+
+
+def _in_order(listens: list[Union[int, Listen]]) -> list[Union[int, Listen]]:
+    """Oldest first. Several can have the same time (tests/real/test_listenbrainz.py)."""
+    return sorted(listens, key=_time)
 
 
 # ---------- Last.fm ----------
@@ -221,14 +233,13 @@ def fake_lastfm(scrobbles: list[Union[int, Listen]], fail_once: bool = False,
         if fail_once and not state["failed"]:
             state["failed"] = True
             return 500, {"error": 29, "message": "Rate limit exceeded"}
-        by_time = _by_time(scrobbles)  # read afresh: tests add scrobbles as they go
-        times = sorted(by_time)
+        in_order = _in_order(scrobbles)  # read afresh: tests add scrobbles as they go
         if q["method"] == "user.getInfo":
-            return 200, {"user": {"name": q["user"], "playcount": str(len(times)), "registered": {"unixtime": "1000"}}}
+            return 200, {"user": {"name": q["user"], "playcount": str(len(in_order)), "registered": {"unixtime": "1000"}}}
         low, high = int(q.get("from", 0)), int(q.get("to", 2**40))
-        chosen = [t for t in reversed(times) if low <= t <= high]
+        chosen = [s for s in reversed(in_order) if low <= _time(s) <= high]
         limit, page = int(q.get("limit", 50)), int(q.get("page", 1))
-        tracks = [track(by_time[t]) for t in chosen[(page - 1) * limit: page * limit]]
+        tracks = [track(s) for s in chosen[(page - 1) * limit: page * limit]]
         if page == 1 and q.get("from") is None:
             tracks.insert(0, {**_synthetic_scrobble(0, 0), "@attr": {"nowplaying": "true"}, "date": None})
         pages = max(1, -(-len(chosen) // limit)) if chosen else 0
@@ -258,16 +269,15 @@ def fake_listenbrainz(listens: list[Union[int, Listen]], user: str = "rob") -> F
         name = path.split("/")[2]
         if name != user:
             return 404, {"code": 404, "error": "Cannot find user: " + name}
-        by_time = _by_time(listens)
-        times = sorted(by_time)
+        in_order = _in_order(listens)
         if path.endswith("listen-count"):
-            return 200, {"payload": {"count": len(times)}}
+            return 200, {"payload": {"count": len(in_order)}}
         count = int(q.get("count", 25))
         if "min_ts" in q:
-            chosen = [t for t in times if t > int(q["min_ts"])][:count]
+            chosen = [l for l in in_order if _time(l) > int(q["min_ts"])][:count]
             chosen.reverse()
         else:
-            chosen = [t for t in reversed(times) if t < int(q.get("max_ts", 2**40))][:count]
-        return 200, {"payload": {"count": len(chosen), "listens": [listen(by_time[t]) for t in chosen], "user_id": name}}
+            chosen = [l for l in reversed(in_order) if _time(l) < int(q.get("max_ts", 2**40))][:count]
+        return 200, {"payload": {"count": len(chosen), "listens": [listen(l) for l in chosen], "user_id": name}}
 
     return FakeService(handler)

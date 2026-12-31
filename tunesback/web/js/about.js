@@ -11,9 +11,10 @@ export const POLICIES = {
   lastfm: { name: "Last.fm", url: "https://www.last.fm/legal/privacy" },
   listenbrainz: { name: "MetaBrainz", url: "https://metabrainz.org/privacy", covers: "ListenBrainz and the Cover Art Archive" },
   spotify: { name: "Spotify", url: "https://www.spotify.com/legal/privacy-policy/" },
+  plex: { name: "Plex", url: "https://www.plex.tv/about/privacy-legal/" },
   github: { name: "GitHub", url: "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" },
 };
-const EFFECTIVE = "October 23, 2026";
+const EFFECTIVE = "December 31, 2026";
 
 /** A link that opens in the system browser (the desktop window can't navigate away). */
 export function externalLink(url, ...children) {
@@ -33,6 +34,10 @@ export function serviceNote(kind) {
   const text = kind === "spotify"
     ? ["TunesBack only reads the file you choose and never connects to Spotify. What Spotify keeps about you is covered by ",
       externalLink(policy.url, "Spotify's privacy policy"), "."]
+    : kind === "plex"
+      ? ["You sign in on Plex's own page: TunesBack never sees your password, and keeps the sign-in on this computer only. "
+        + "It collects nothing itself, but it can't control what Plex collects, such as your IP address. Please read ",
+      externalLink(policy.url, "Plex's privacy policy"), " before you connect."]
     : [`Connecting sends your user name to ${kind === "lastfm" ? "Last.fm" : "ListenBrainz"}. TunesBack collects nothing itself, `
       + "but it can't control what an online service collects, such as your IP address. Please read ",
     externalLink(policy.url, `${policy.name}'s privacy policy`), " before you connect."];
@@ -177,18 +182,21 @@ export function privacyPolicy() {
       h("ul",
         h("li", h("b", "Last.fm"), ": to read your scrobbles with the user name (and API key) you give it, and to fetch album covers."),
         h("li", h("b", "ListenBrainz"), ": to read your listens, with album covers from the Cover Art Archive."),
+        h("li", h("b", "Plex"), ": to sign you in on plex.tv and find your server there, then to read what you played, and album covers, "
+          + "from the server itself. The sign-in is kept on this computer, and is only ever sent to Plex and to your server."),
         h("li", h("b", "GitHub"), ": to see whether there's a newer TunesBack, once a day and when you press Check for Updates. "
           + "Nothing about you is sent; turn the daily check off in Settings.")),
       h("p", "These requests go straight from your computer to those services. Like any website, they can see things such as your IP address "
         + "and what was asked for, and their own privacy policies decide what happens next. ",
       h("b", "TunesBack can't control what they collect"), ", so please read their policies before you connect:"),
-      h("ul.privacy-links", link("lastfm"), link("listenbrainz"), link("spotify"), link("github")),
+      h("ul.privacy-links", link("lastfm"), link("listenbrainz"), link("spotify"), link("plex"), link("github")),
       h("p.muted", "Spotify is different: TunesBack never connects to it, and only reads the download you choose. "
         + "Spotify's policy covers what it keeps and what it put in that download.")),
     section("Sharing is your call",
       "Wrapped cards are saved only where you save them. Once you post them, what happens next is up to you and the place you post them."),
     section("Take it all back",
-      "Remove a source on the Services or Library page and TunesBack deletes what it imported from it. To erase everything, quit TunesBack and delete its folders "
+      "Remove a source on the Services or Library page and TunesBack deletes what it imported from it, and how it signed in. "
+      + "(Plex keeps its side of a sign-in until you remove TunesBack under Settings → Authorized Devices there.) To erase everything, quit TunesBack and delete its folders "
       + "(the Dev space lists where they are)."),
     section("If this ever changes",
       "Any change to this policy will be announced in the release notes before it ships. Questions? Ask on ",

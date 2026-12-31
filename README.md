@@ -5,7 +5,7 @@
 
 **The replay statistics for the rest of us.**
 
-A Wrapped-style recap for iTunes and Apple Music libraries, foobar2000, Rockbox players, Last.fm,
+A Wrapped-style recap for iTunes and Apple Music libraries, foobar2000, Rockbox players, Plex, Last.fm,
 ListenBrainz and Spotify, worked out entirely on your computer.
 
 [![Latest release](https://img.shields.io/github/v/release/mooseses/TunesBack?include_prereleases&label=download)](https://github.com/mooseses/TunesBack/releases)
@@ -29,8 +29,8 @@ Spotify has Wrapped and Apple Music has Replay. But if you keep your own music l
 or spread your listening over several apps, nobody tells you what your year sounded like.
 
 TunesBack does. Point it at your iTunes or Apple Music library, foobar2000's playback statistics, a Rockbox
-player, your Last.fm or ListenBrainz profile, or your Spotify history download, and it shows your top songs, artists, albums and genres, when you listen, which era
-your music comes from, and turns it all into cards you can share. Use one source or combine them without counting the
+player, your Plex server, your Last.fm or ListenBrainz profile, or your Spotify history download, and it shows
+your top songs, artists, albums and genres, when you listen, which era your music comes from, and turns it all into cards you can share. Use one source or combine them without counting the
 same listen twice.
 
 ## Download
@@ -62,7 +62,8 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
   **Customize** lets you drag them around, make them Medium, Wide or Large, remove them and add others.
 - **Top charts:** songs, albums, artists, genres, release years, new finds and skipped songs, 10 to 100 rows,
   with album art.
-- **Any period:** this year, last year, the last 12 months, all time or your own dates.
+- **Any period, from any of your sources:** this year, last year, the last 12 months, all time or your own dates.
+  The calendar button at the top of each page changes both.
 - **When you listen** (for sources that log every listen): by hour and weekday, month by month with your top
   artist, your longest streak, busiest day and the artists you discovered.
 - **Hours, minutes or days, by plays or by time:** the **View** button at the top right switches both.
@@ -90,9 +91,9 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
 
 ### Listening Age
 
-The era you keep coming back to: TunesBack finds the five release years you played most and works out how old you'd be
-if you were 18 in the middle of them. It has its own page, explained step by step with your own numbers, and
-it only appears on the Overview or in Wrapped if you choose. [How it's calculated](#listening-age-1).
+The era you keep coming back to: from everything you've ever played, TunesBack finds the five release years you played
+most and works out how old you'd be if you were 18 in the middle of them. Its own page
+explains it with your own numbers, and it only appears on the Overview or in Wrapped if you choose. [How it's calculated](#listening-age-1).
 
 ### At home on every system
 
@@ -144,6 +145,12 @@ corrected or listens deleted on Last.fm. Your profile's recent listening must be
 
 **ListenBrainz.** Just your user name. Syncs work the same way as Last.fm's.
 
+**Plex.** Sign in on Plex's own page and choose your server. TunesBack reads the music you played from it, in
+Plexamp or any other Plex app, with the time of each play. It has to be a server you own, and only your own plays
+are read, not those of the people you share it with. Plays that Plex only counted ("Mark as played", or from
+before the server kept a history) have no date, so they're left out, and TunesBack says how many there are. The
+sign-in is kept on your computer; Plex lists it under *Settings → Authorized Devices*, where you can end it.
+
 TunesBack only reads from these services: it never scrobbles, edits or deletes anything on your accounts.
 
 **Spotify.** In [Spotify's privacy settings](https://www.spotify.com/account/privacy/), request your **Extended
@@ -151,17 +158,44 @@ streaming history** (it can take a few days), then choose the `.zip` Spotify sen
 data" download works too, with your last year. A listen counts from 30 seconds on, like on Spotify; podcasts
 and audiobooks are left out. Add a newer download to update.
 
+**Others.** For any app that keeps your songs and plays in a file. TunesBack looks in the usual places for
+Strawberry, Clementine, Rhythmbox, Kodi, MusicBee, MediaMonkey, Navidrome and Jellyfin; otherwise choose the file.
+It can also read apps it has never heard of: point it to a database, or an exported `.xml`, `.json` or `.csv`, and
+it works out which columns hold titles, artists and plays, then shows you a few songs to check before anything is
+added. On a server several people use, you say who you are. Apps that log each listen (Navidrome, MediaMonkey) show
+when you listened; the rest work like iTunes, with a reading whenever their file changes. TunesBack reads a copy
+and never touches the app's own file.
+
 The **Services** page shows every app you've connected and how it's doing: what's in a library or player and when
 it was last read, or an account's sync status, how much history is imported and its recent syncs. **Connect more…**
 adds another.
 
 ## How the numbers are worked out
 
+### Choosing sources and a period
+
+The **Library** page and the calendar button show what each source has on one timeline, with the period you chose
+over it. Tick the sources the recap should use; ones you connect later are included until you untick them.
+
+Not every source has every period. An account or a player's log has each listen from the day it began. An iTunes or
+foobar2000 library only has its readings, and a Spotify download ends when you asked for it. When a source you ticked
+doesn't have the whole period, TunesBack says so before you make the recap, shows the gap, and offers the dates your
+sources do have. A library is counted between its two readings closest to the period's ends; if that
+takes in time outside the period, that part of its line is yellow. When they say
+nothing about the period (most of the time between them lies outside it), the recap leaves the library out. A dot on
+the calendar button means the recap you're looking at has such a gap.
+
 ### Combining sources
 
-On the **Library** page, the recap uses one source or all of them. With several, you say whether they record
-the **same** listening (iTunes scrobbling to Last.fm: each song counts once, from the source with more plays)
-or **separate** listening (your phone and your computer: plays add up).
+Plays from different apps add up. The same play noted by several of them counts once:
+
+- **Sources that log every listen** (Last.fm, ListenBrainz, Spotify, Plex, a Rockbox player's log) are compared play by
+  play: the same song at the same time is one listen, so Spotify scrobbling to Last.fm doesn't count twice.
+- **Play counts** (iTunes, foobar2000) don't say when each play was. If you use one together with Last.fm or
+  ListenBrainz, TunesBack asks whether that app sends its plays there. If it does, each song counts once, from the
+  source with more plays; if it doesn't, they add up.
+- **The same library twice** (two exports of it, or a library you moved from one app to another with its play
+  counts) counts once.
 
 Songs are matched across sources by title and main artist, ignoring case, accents and the way services spell
 the rest differently: curly or straight quotes, an "[Explicit]" tag, featured artists in the title or the artist
@@ -176,7 +210,7 @@ that aren't in your library, listening time uses an average length and is marked
 
 ### New finds
 
-- **Last.fm, ListenBrainz and Spotify:** a song whose first play ever falls in the period. **Discoveries** do
+- **Last.fm, ListenBrainz, Plex and Spotify:** a song whose first play ever falls in the period. **Discoveries** do
   the same for artists, once there's at least a month of history before the period.
 - **iTunes, foobar2000 and a Rockbox database:** a song added to your library during the period and played. TunesBack matches songs between readings by
   iTunes' **Persistent ID**, which survives renaming, moving and re-tagging; if IDs changed (a rebuilt
@@ -186,7 +220,10 @@ out of the period, rather than counting its whole history in it.
 
 ### Listening Age
 
-1. Add up the period's plays by each song's release year.
+It's about everything you've ever played in all of your sources, whatever period your recap covers, so it gets
+better with each one you add.
+
+1. Add up all of your plays by each song's release year.
 2. Slide a five-year window over those years and find the window with the most plays: your era.
 3. Assume you were 18 in the middle of it: **Listening Age = this year − (middle of your era − 18)**.
 
@@ -238,10 +275,10 @@ tunesback --browser --debug             # in a browser tab, with detailed loggin
 pyinstaller packaging/tunesback.spec    # the app, in dist/
 ```
 
-No Last.fm, ListenBrainz or Spotify account, or no Rockbox player? `python -m tests.fake_app` runs TunesBack
+No Last.fm, ListenBrainz or Spotify account, Plex server or Rockbox player? `python -m tests.fake_app` runs TunesBack
 against fake services in a throwaway home (add `--window` for the desktop window). Set-up finds a test iTunes
 library and a fake Rockbox player on its own; use "demo" as the Last.fm and ListenBrainz user name, and the
-Spotify folder and foobar2000 export it prints. `tests/test_e2e.py` clicks through the same
+Spotify folder and foobar2000 export it prints. Signing in to Plex works by itself after a moment, and Others finds a Strawberry library. `tests/test_e2e.py` clicks through the same
 thing in a browser: install `playwright` and run `playwright install chromium` to include it in `pytest`.
 
 `tests/test_sync_properties.py` syncs many made-up histories with Hypothesis (stopping, failing and resuming at
@@ -253,10 +290,17 @@ retagged or rebuilt library, covers that break. A known gap gets an `xfail(stric
 database in every version and byte order), and plays the scrobbler plugin and a desktop scrobbler.
 `tests/test_players.py` walks players through rotated, moved, uploaded and deleted logs, a rebuilt database and
 random histories (Hypothesis), checking that every listen counts once and that nothing on the player changes.
+`tests/databases.py` does the same for other apps' libraries, known and unknown, with a drawer of files that
+aren't music libraries at all, which `tests/test_others.py` makes sure are turned away.
+
+`tests/real/` has no stand-ins: Rockbox's simulator, ListenBrainz's own server, the official Plex server,
+Strawberry, Clementine, Rhythmbox, Kodi, Elisa, Navidrome and Jellyfin play real files, and TunesBack has to agree
+with them about what was played. The **Real services** workflow runs them every night and before each release,
+along with a public history read from Last.fm itself (when there's a `LASTFM_API_KEY` secret).
 
 ```
 tunesback/
-  sources/     iTunes libraries, foobar2000 statistics, Rockbox players; Last.fm, ListenBrainz and Spotify listens
+  sources/     iTunes libraries, foobar2000 statistics, Rockbox players, other apps' files; Last.fm, ListenBrainz, Plex and Spotify listens
   library.py   TunesBack's store: library readings and every listen (SQLite)
   recap.py     a report from any mix of sources over a period
   stats/       period activity, rankings, Listening Age, when you listen
@@ -289,9 +333,9 @@ from the changelog and checksums. Pre-release versions are published as pre-rele
   and [Anton](https://github.com/googlefonts/AntonFont).
 - App and service logos from [Simple Icons](https://simpleicons.org/) (CC0); the ListenBrainz logo is by the
   [MetaBrainz Foundation](https://github.com/metabrainz/design-system) (CC BY-SA 4.0). The logos of
-  [Rockbox](https://github.com/Rockbox/rockbox), [MediaMonkey](https://github.com/mediamonkeyserver/mms) (both GPL-2.0+),
-  [Navidrome](https://github.com/navidrome/navidrome) and
-  [Strawberry](https://github.com/strawberrymusicplayer/strawberry) (both GPL-3.0) come from their own projects;
+  [Rockbox](https://github.com/Rockbox/rockbox), [MediaMonkey](https://github.com/mediamonkeyserver/mms), [Rhythmbox](https://gitlab.gnome.org/GNOME/rhythmbox)
+  (all GPL-2.0+), [Navidrome](https://github.com/navidrome/navidrome), [Clementine](https://github.com/clementine-player/Clementine)
+  and [Strawberry](https://github.com/strawberrymusicplayer/strawberry) (all GPL-3.0) come from their own projects;
   MusicBee's is [its own](https://www.getmusicbee.com/). The marks belong to their owners and only name the apps
   and services.
 

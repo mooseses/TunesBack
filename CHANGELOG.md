@@ -2,6 +2,39 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0b4
+
+**TunesBack 2.0 Beta 4.** Plex, and a way in for every other music app. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+### New
+
+- **Plex:** sign in on Plex's own page and choose your server. TunesBack reads the music you played from it, in Plexamp or any other Plex app, with the time of each play. It has to be a server you own, and only your own plays are read.
+- **Others:** connect any app that keeps your songs and plays in a file. TunesBack finds Strawberry, Clementine, Rhythmbox, Kodi, MusicBee, MediaMonkey, Navidrome and Jellyfin by itself. For an app it doesn't know, choose its database or an exported `.xml`, `.json` or `.csv`: it works out what's in it and shows you a few songs to check first. It reads a copy and never touches the app's own file. This replaces every "Coming Soon" tile.
+- **Rockbox:** set-up shows you to plug the player in, and moves on by itself when it's there.
+- **Choose which sources a recap uses:** any mix of them, on the Library page or from the calendar button at the top, which now changes the period and the sources without leaving the page you're on.
+- **TunesBack tells you when a source doesn't have the period you chose**, for example when your iTunes exports stop in October. A timeline shows what each source has, and one click switches to the dates they share. Until now the recap quietly used whatever readings were closest.
+
+### Changed
+
+- **Plays from different sources add up**, and a play that several of them noted counts once. TunesBack used to ask whether your sources "record the same listening" and, unless you changed it, only counted each song from the source with the most plays: with iTunes and Spotify, for example, the plays of one of them went missing. Now it works that out by itself, and asks one thing only when it can't know: whether iTunes or foobar2000 sends its plays to Last.fm or ListenBrainz. Recaps of several sources can show more plays than before.
+- **Listening age is about everything you've ever played**, in all of your sources, instead of the recap's period. Yours may change.
+- **The Listening age page is simpler, with a new animation:** your music rises by release year, the five years you play most light up, and there's your age, with one sentence on why. It plays once, and TunesBack remembers the result; *Replay* shows it again. How it's calculated is folded underneath.
+- **The Library page is new:** one timeline of your sources with the recap to make from them. Reading, syncing and removing them is on the Services page.
+- An iTunes or foobar2000 library whose readings are mostly from outside the period is left out of a recap of several sources, instead of counting plays from another time.
+- **The [privacy policy](https://github.com/mooseses/TunesBack/blob/main/PRIVACY.md) now covers Plex:** what's sent to plex.tv and to your server, that the sign-in stays on this computer, and how to end it. Nothing changes if you don't connect Plex.
+- The welcome screen has its first headline back.
+
+### Fixed
+
+- **Listening age** no longer asks you to calculate it again each time TunesBack opens, or counts years that are still to come in your era.
+- **Rockbox:** listens are dated when the song started, not when it ended. Those from earlier betas are corrected once, the next time TunesBack opens. Two songs logged in the same second no longer count as one.
+- **ListenBrainz:** listens in the same second no longer go missing, or get removed by a later sync, when one page of your history ends between them.
+- **Spotify:** downloads from before 2023 (`endsong_0.json`), and ones zipped again on a Mac, are read instead of turned away.
+
+### Tested against the real thing
+
+Every night, and before each release, TunesBack now reads what Rockbox, ListenBrainz's own server, Plex, Strawberry, Clementine, Rhythmbox, Kodi, Elisa, Navidrome and Jellyfin wrote after playing real files. MusicBee and MediaMonkey haven't been tried with the real apps yet, so please say if yours looks wrong.
+
 ## 2.0.0b3
 
 **TunesBack 2.0 Beta 3.** Linux downloads that work beyond Ubuntu, help when the drive your songs are on isn't connected, and a Services page for every app. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).

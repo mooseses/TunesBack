@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Iterable, Literal, Optional
 
 from ..model import Snapshot
-from .listening_age import ListeningAge, calculate_listening_age
+from .listening_age import ListeningAge
 from .period import TrackActivity, period_activity
 
 RankBy = Literal["plays", "time"]
@@ -70,7 +69,7 @@ class Report:
     years: list[Entry]
     new_finds: list[Entry]
     skipped: list[Entry]
-    listening_age: Optional[ListeningAge]
+    listening_age: Optional[ListeningAge] = None  # from everything there is, whatever the report is about
     timeline: Optional[dict] = None  # when and how you listened (sources with timestamps only)
     estimated_time: bool = False  # some listening times are guessed from song lengths
     sources: list = field(default_factory=list)  # which sources went in, and the dates each covers
@@ -81,7 +80,6 @@ class Report:
         return ranked[:limit] if limit else ranked
 
     def to_dict(self) -> dict:
-        age = self.listening_age
         return {
             "mode": self.mode,
             "start_date": self.start_date.isoformat() if self.start_date else None,
@@ -89,9 +87,7 @@ class Report:
             "total_ms": self.total_ms,
             "total_plays": self.total_plays,
             "total_skips": self.total_skips,
-            "listening_age": None if age is None else {
-                "age": age.age, "era_start": age.era_start, "era_end": age.era_end, "era_label": age.era_label,
-            },
+            "listening_age": self.listening_age and self.listening_age.to_dict(),
             **{name: [e.to_dict() for e in getattr(self, name)] for name in
                ("songs", "albums", "artists", "genres", "years", "new_finds", "skipped")},
             "timeline": self.timeline,
@@ -115,7 +111,6 @@ def report_from_activity(activity: list[TrackActivity], start_date: Optional[dat
     genres: dict[str, Entry] = {}
     years: dict[int, Entry] = {}
     new_finds: list[Entry] = []
-    plays_per_year: Counter = Counter()
 
     def bucket(table: dict, key, title: str, subtitle: Optional[str] = None) -> Entry:
         if key not in table:
@@ -134,7 +129,6 @@ def report_from_activity(activity: list[TrackActivity], start_date: Optional[dat
                 bucket(genres, t.genre.casefold(), t.genre).add(item)
             if t.year and t.year > 1900:
                 bucket(years, t.year, str(t.year)).add(item)
-                plays_per_year[t.year] += item.plays
         if item.is_new:
             entry = Entry(title=t.name, subtitle=t.artist)
             entry.add(item)
@@ -155,7 +149,6 @@ def report_from_activity(activity: list[TrackActivity], start_date: Optional[dat
         years=list(years.values()),
         new_finds=new_finds,
         skipped=[e for e in songs.values() if e.skips],
-        listening_age=calculate_listening_age(plays_per_year, end_date.year),
         timeline=timeline,
         estimated_time=estimated_time,
     )

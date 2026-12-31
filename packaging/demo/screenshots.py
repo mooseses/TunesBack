@@ -81,10 +81,6 @@ async def shoot(url: str, out: Path, chromium: str | None) -> None:
 
         await page.click(".nav-item[data-view=age]")
         await page.wait_for_timeout(800)
-        button = page.locator("button:has-text('Calculate'), button:has-text('Work it out')").first
-        if await button.count():
-            await button.click()
-            await page.wait_for_timeout(6000)  # the reveal
         await snap("age")
         await browser.close()
         if errors:

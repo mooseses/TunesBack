@@ -1,0 +1,144 @@
+# TunesBack against the real software it reads from, not stand-ins (tests/real): every night, as the
+# other side changes too, before every release (build.yml calls this), and when this code changes.
+name: Real services
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  push:
+    paths:
+      - "tests/real/**"
+      - "tunesback/sources/**"
+      - ".github/workflows/services.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  rockbox:
+    # Rockbox's simulator, compiled from its source: the last release and what's in development.
+    name: Rockbox (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.version == 'master' && github.event_name == 'workflow_dispatch' }}  # doesn't hold up a release
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [v4.0-final, master]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-dev xvfb xdotool ffmpeg zip
+          pip install -e . pytest
+      - name: Get Rockbox
+        id: source
+        run: |
+          git clone -q --depth 1 --branch ${{ matrix.version }} https://github.com/Rockbox/rockbox "$RUNNER_TEMP/rockbox"
+          echo "commit=$(git -C "$RUNNER_TEMP/rockbox" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/rockbox-build
+          key: rockbox-${{ steps.source.outputs.commit }}-${{ hashFiles('tests/real/rockbox.py') }}
+      - name: Play songs on it and read what it wrote
+        run: pytest -v tests/real/test_rockbox.py
+        env:
+          TUNESBACK_REAL: rockbox
+          ROCKBOX_SOURCE: ${{ runner.temp }}/rockbox
+          ROCKBOX_BUILD: ${{ runner.temp }}/rockbox-build
+      - name: Build log
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/rockbox-build/*/build.log
+
+  listenbrainz:
+    name: ListenBrainz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: pip install -e . pytest
+      - name: Import a history from its server
+        run: pytest -v -s tests/real/test_listenbrainz.py
+        env:
+          TUNESBACK_REAL: listenbrainz
+
+  plex:
+    # The official server on its own, and the start of a sign-in on plex.tv (the rest takes a person).
+    name: Plex
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          pip install -e . pytest
+      - name: Play songs on a server and read its history
+        run: pytest -v -s tests/real/test_plex.py
+        env:
+          TUNESBACK_REAL: plex,plex.tv
+
+  lastfm:
+    # The real Last.fm. With no LASTFM_API_KEY secret, only what it says to a wrong key.
+    name: Last.fm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: pip install -e . pytest
+      - name: Read a public history
+        run: pytest -v -rs tests/real/test_lastfm.py
+        env:
+          TUNESBACK_REAL: lastfm
+          TUNESBACK_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+
+  others:
+    # The apps behind "Others", each one played with, then its own file read.
+    name: Others (${{ matrix.app }})
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: strawberry, packages: strawberry}
+          - {app: clementine, packages: clementine}
+          - {app: rhythmbox, packages: rhythmbox rhythmbox-plugins}
+          - {app: kodi, packages: kodi}
+          - {app: elisa, packages: elisa libkf5filemetadata-bin, os: ubuntu-24.04}  # 26.04's crashes as it starts
+          - {app: navidrome, packages: ""}  # these two run in Docker
+          - {app: jellyfin, packages: ""}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg ${{ matrix.packages != '' && format('xvfb dbus-daemon pulseaudio playerctl dconf-gsettings-backend libglib2.0-bin gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-plugins-base {0}', matrix.packages) || '' }}
+          pip install -e . pytest
+      - name: Listen with it and read its file
+        run: pytest -v -rs tests/real/test_others.py
+        env:
+          TUNESBACK_REAL: ${{ matrix.app }}

@@ -7,9 +7,10 @@ import { call } from "../api.js";
 import { brandIcon } from "../brands.js";
 import { render as renderApp, renderNav, saveSettings, state } from "../app.js";
 import { confirmAction, h, icon, number, relativeTime, shortDate, toast } from "../util.js";
+import { undatedNote } from "./onboarding.js";
 import { isReadable, loadLibrary, refresh, removeLibrary, sourceLabel } from "./setup.js";
 
-const NAMES = { lastfm: "Last.fm", listenbrainz: "ListenBrainz", spotify: "Spotify" };
+export const NAMES = { lastfm: "Last.fm", listenbrainz: "ListenBrainz", spotify: "Spotify", plex: "Plex" };
 const PROFILES = {
   lastfm: (user) => `https://www.last.fm/user/${encodeURIComponent(user)}`,
   listenbrainz: (user) => `https://listenbrainz.org/user/${encodeURIComponent(user)}/`,
@@ -90,7 +91,7 @@ export function render(root) {
 }
 
 function privacyCard() {
-  const kinds = ["lastfm", "listenbrainz", "spotify"];
+  const kinds = ["lastfm", "listenbrainz", "spotify", "plex"];
   return h("div.card.services-privacy",
     icon("shield"),
     h("div",
@@ -146,8 +147,10 @@ function accountCard(source) {
       brandIcon(source.kind, 40),
       h("div.service-name",
         h("b", NAMES[source.kind]),
-        h("a.muted", { href: profile, target: "_blank", rel: "noreferrer", onclick: (e) => openLink(e, profile) },
-          `@${source.path}`, icon("external"))),
+        profile
+          ? h("a.muted", { href: profile, target: "_blank", rel: "noreferrer", onclick: (e) => openLink(e, profile) },
+            `@${source.path}`, icon("external"))
+          : h("span.muted", source.server)),
       h(`span.status-pill.${tone || "idle"}`, h("span.dot"), label),
       h("div.service-actions",
         syncing
@@ -155,12 +158,15 @@ function accountCard(source) {
           : h("button.btn", { disabled: otherSync, onclick: () => syncNow(source) }, icon("refresh"), "Sync now"),
         h("button.btn.btn-ghost", { disabled: syncing, onclick: () => remove(source) }, "Remove"))),
     syncing && h("div.service-live", h("span.spinner.small"), h("span", { "data-live": source.id }, progress.stage || "Connecting…")),
-    source.last_sync?.error && !syncing && h("div.service-error", icon("info"), h("span", source.last_sync.error)),
+    source.last_sync?.error && !syncing && h("div.service-error", icon("info"), h("span", source.last_sync.error),
+      source.kind === "plex" && source.last_sync.error.includes("sign in again")
+        && h("button.btn", { onclick: () => state.openSetup({ start: "plex", cancellable: true }) }, "Sign in again")),
     h("div.service-stats",
       stat("Listens", number(source.play_count || 0)),
       stat("Since", date(source.first_play)),
       stat("Newest listen", ago(source.last_play)),
       stat("Last checked", source.last_sync ? relativeTime(source.last_sync.at) : "never")),
+    source.undated > 0 && h("p.service-undated.muted", undatedNote(source.undated)),
     coverage(source),
     activity(source));
 }
@@ -207,15 +213,7 @@ function downloadCard(source) {
       h("span.status-pill.ok", h("span.dot"), "Imported"),
       h("div.service-actions",
         state.info.desktop && h("button.btn", {
-          onclick: async () => {
-            const picked = await call("pick_file", { kind: "spotify" });
-            if (!picked.path) return;
-            const result = await call("import_history", { kind: "spotify", path: picked.path });
-            if (result.error) return toast(result.error, { error: true });
-            toast(result.new ? `Added ${number(result.new)} new listens` : "That download has nothing new");
-            await loadLibrary();
-            renderApp();
-          },
+          onclick: () => addSpotifyDownload().then(() => renderApp()),
         }, icon("download"), "Add newer download"),
         h("button.btn.btn-ghost", { onclick: () => remove(source) }, "Remove"))),
     h("div.service-stats",
@@ -223,6 +221,16 @@ function downloadCard(source) {
       stat("From", date(source.first_play)),
       stat("To", date(source.last_play)),
       stat("Kind", "Download")));
+}
+
+/** Choose a newer Spotify download, and add what's new in it. */
+export async function addSpotifyDownload() {
+  const picked = await call("pick_file", { kind: "spotify" });
+  if (!picked.path) return;
+  const result = await call("import_history", { kind: "spotify", path: picked.path });
+  if (result.error) return toast(result.error, { error: true });
+  toast(result.new ? `Added ${number(result.new)} new listens` : "That download has nothing new");
+  await loadLibrary();
 }
 
 async function remove(source) {
