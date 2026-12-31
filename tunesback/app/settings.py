@@ -27,7 +27,7 @@ DEFAULTS = {
     "cards": {},  # the Wrapped deck's design: format, theme, shuffle seed and per-card choices
     "lastfm_api_key": None,  # entered during set-up when this build doesn't come with one
     "share_users": {},  # your user name on each NAS whose share TunesBack had connected: {host: name}
-    "recap": {},  # the last recap chosen: sources left out, period preset, dates, combine (views/period.js)
+    "recap": {},  # the last recap chosen: sources left out, period preset, dates, scrobbles (views/period.js)
     "sidebar_width": 180,  # pixels; a new installation starts with the narrowest
     "window_size": None,  # [width, height] when TunesBack last closed; None: the smallest size
     "sidebar_hidden": False,

@@ -585,6 +585,11 @@ class LibraryStore:
             self.set_options(source_id, database={**known, "stamp": None})
         return deleted
 
+    def changes(self) -> int:
+        """Goes up whenever something in the library changes."""
+        with self._lock:
+            return self._db.total_changes
+
     def stats(self) -> dict:
         with self._lock:
             counts = {table: self._db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]

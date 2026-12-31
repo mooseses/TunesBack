@@ -136,7 +136,7 @@ function buildNav() {
 function renderPeriodChip() {
   const chip = document.getElementById("period-chip");
   const report = state.report;
-  chip.hidden = !report || VIEWS[state.view].group !== "recap";
+  chip.hidden = !report || VIEWS[state.view].group !== "recap" || state.view === "age"; // that's about all time
   if (chip.hidden) return;
   const { title, parts } = period.periodSummary(report);
   chip.title = title;

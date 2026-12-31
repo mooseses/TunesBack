@@ -10,7 +10,7 @@
 import { call } from "../api.js";
 import { render as renderApp, runAnalysis, saveSettings, state } from "../app.js";
 import { brandIcon } from "../brands.js";
-import { dateRange, h, icon, number, plural, segmented, shortDate } from "../util.js";
+import { dateRange, h, icon, list, number, plural, segmented, shortDate } from "../util.js";
 import { NAMES, addSpotifyDownload } from "./services.js";
 import { importExports, sourceLabel } from "./setup.js";
 
@@ -116,11 +116,12 @@ export function canGenerate() {
 
 /** What analyze() needs for the current choice. */
 export function analysisRequest() {
+  const combine = recap().scrobbles === false ? "separate" : "same"; // for the listening age, also with one source
   if (usesReadings()) {
     const { start, end } = chosenReadings();
-    return { start: start?.id ?? null, end: end?.id };
+    return { start: start?.id ?? null, end: end?.id, combine };
   }
-  return { sources: chosenSources().map((s) => s.id), period: chosenDates(), combine: recap().combine === "separate" ? "separate" : "same" };
+  return { sources: chosenSources().map((s) => s.id), period: chosenDates(), combine };
 }
 
 const midnight = (date) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
@@ -193,7 +194,7 @@ export function recapForm({ label, compact = false, start = runAnalysis }) {
       lines.replaceChildren(element);
     }
     shown.update();
-    verdict.replaceChildren(...[missing(change), combineChoice(change)].filter(Boolean));
+    verdict.replaceChildren(...[missing(change), addingUp(change)].filter(Boolean));
     go.disabled = !canGenerate();
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   }
@@ -246,17 +247,25 @@ function readingFields(change) {
     select("To", "end", readings, end));
 }
 
-function combineChoice(change) {
-  if (chosenSources().filter((s) => !hasNone(s)).length < 2) return null;
-  const separate = recap().combine === "separate";
-  return h("div.combine",
+/** How the sources' plays are put together. A library doesn't say when its plays were, so whether a
+ *  scrobbler has them too is the one thing to ask. */
+function addingUp(change) {
+  const used = chosenSources().filter((s) => !hasNone(s));
+  const names = (sources) => [...new Set(sources.map((s) => NAMES[s.kind] ?? s.name))];
+  if (names(used).length < 2) return null;
+  const [libraries, scrobblers] = [names(used.filter((s) => s.counter)), names(used.filter((s) => s.scrobbler))];
+  if (!libraries.length || !scrobblers.length) {
+    return h("p.hint.adding-up", `Plays from ${list(names(used))} add up.`,
+      used.some((s) => !s.counter) && " A play that's in more than one of them counts once.");
+  }
+  const scrobbles = recap().scrobbles !== false;
+  const one = libraries.length === 1;
+  return h("div.combine.adding-up",
     h("div",
-      h("b", "Do these sources record the same listening?"),
-      h("p", separate
-        ? "Separate: for example your phone and your computer. Plays add up."
-        : "Same: for example iTunes scrobbling to Last.fm. Each song counts once, using the higher number.")),
-    segmented([["same", "Same"], ["separate", "Separate"]], separate ? "separate" : "same",
-      (combine) => change({ combine }), "Combine sources"));
+      h("b", `${one ? "Does" : "Do"} ${list(libraries)} send ${one ? "its" : "their"} plays to ${list(scrobblers, "disjunction")}?`),
+      h("p", scrobbles ? "Then a play that's in both counts once." : "Then their plays add up.")),
+    segmented([["yes", "Yes"], ["no", "No"]], scrobbles ? "yes" : "no",
+      (answer) => change({ scrobbles: answer === "yes" }), "Scrobbles"));
 }
 
 // ---------- the timeline ----------
@@ -388,7 +397,6 @@ function missing(change) {
         download && h("button.btn.btn-small", { type: "button", onclick: () => after(addSpotifyDownload()) }, "Add newer download…"))));
 }
 
-const list = (names) => new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
 
 /** Choose the dates that were suggested. For a library on its own they're two of its readings. */
 function useDates({ start, end }, change) {

@@ -111,8 +111,7 @@ def test_entry_art_comes_from_most_played_track(library):
 def test_report_on_sample_library():
     report = build_report(load(SAMPLE_LIBRARY))
     assert report.total_plays == 215
-    assert report.listening_age is not None
-    assert report.to_dict()["listening_age"]["era_label"]
+    assert report.to_dict()["listening_age"] is None  # that's about more than one report: see test_together.py
 
 
 # --- listening age ---
@@ -127,6 +126,11 @@ def test_listening_age_picks_busiest_window():
     age = calculate_listening_age({1975: 10, 1976: 10, 1977: 10, 2015: 25}, 2025)
     assert age.era_start <= 1975 and age.era_end >= 1977
     assert age.era_label == "Late 70s"  # window 1975-1979, centred on 1977
+
+
+def test_an_era_doesnt_reach_into_the_future():
+    age = calculate_listening_age({2024: 5, 2026: 30}, 2026)
+    assert (age.era_start, age.era_end, age.age) == (2022, 2026, 20)
 
 
 def test_listening_age_ignores_bad_years():

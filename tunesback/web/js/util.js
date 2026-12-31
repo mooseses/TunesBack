@@ -95,6 +95,9 @@ export function duration(ms, unit) {
   return value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** "A, B, and C", or with "disjunction" "A, B, or C". */
+export const list = (names, type = "conjunction") => new Intl.ListFormat(undefined, { type }).format(names);
+
 export const number = (n) => Number(n).toLocaleString();
 
 /** "Mar 3, 2025" from an ISO date or date-time. The calendar date is shown as written, never shifted by time zone. */

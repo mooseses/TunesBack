@@ -168,8 +168,8 @@ The Recap card on the Library page gains:
     year*, *Last 12 months*, *All time*, *Custom*.
   - Counter sources in a date range use the readings closest to its ends, and
     the recap says which dates it actually covers.
-- **"All sources" asks one question**: *Do these sources record the same
-  listening?*
+- **"All sources" asks one question** (since Beta 4 it's worked out instead, see
+  "Combining sources" in the README): *Do these sources record the same listening?*
   - **Same** (e.g. iTunes scrobbles to Last.fm): each song counts once,
     using the higher number. This is the default.
   - **Separate** (e.g. phone and computer): the numbers add up.

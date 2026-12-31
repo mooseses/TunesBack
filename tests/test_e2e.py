@@ -423,6 +423,68 @@ def source_in_form(page, name: str):
     return page.locator(".recap-form .source-row", has_text=name)
 
 
+def test_whether_a_library_scrobbles(page):
+    """The only thing about adding sources up that can't be seen from them, so it's asked. Nothing else is."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.locator(".recap-form").get_by_role("button", name="All time").click()
+    for name in ("iTunes", "Last.fm", "ListenBrainz", "Spotify"):
+        source_in_form(page, name).locator("input").check()
+    adding_up = page.locator(".adding-up")
+    expect(adding_up).to_contain_text("Does iTunes send its plays to Last.fm or ListenBrainz?")
+    expect(adding_up.locator("[aria-pressed=true]")).to_have_text("Yes")
+    page.get_by_role("button", name="Generate recap").click()
+    once = count(page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I))).locator(".value").inner_text())
+    page.locator('.nav-item[data-view="setup"]').click()
+    adding_up.get_by_role("button", name="No").click()
+    page.shot("07-library-scrobbles")
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    assert count(page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I))).locator(".value").inner_text()) > once
+    page.locator('.nav-item[data-view="setup"]').click()
+    adding_up.get_by_role("button", name="Yes").click()
+    source_in_form(page, "iTunes").click()
+    expect(adding_up).to_have_text("Plays from Last.fm, ListenBrainz, and Spotify add up. A play that's in more than one of them counts once.")
+    source_in_form(page, "iTunes").click()
+    assert not page.problems, page.problems
+
+
+def test_listening_age(page, app, browser):
+    """Worked out once, from everything there is: it's there from then on, whatever the recap is about."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="age"]').click()
+    expect(page.locator("#period-chip")).to_be_hidden()
+    stage = page.locator(".age-stage")
+    expect(stage).to_have_attribute("data-act", "intro")
+    page.get_by_role("button", name="Calculate").click()
+    expect(page.get_by_role("button", name="Skip")).to_be_focused()
+    for act in ("count", "search", "era", "age", "done"):
+        page.locator(f'.age-stage[data-act="{act}"]').wait_for(timeout=8000)
+        page.shot(f"08-age-{act}")
+    age = stage.locator(".age-value").inner_text()
+    assert 20 <= int(age) <= 90
+    expect(stage.locator(".age-from")).to_contain_text("iTunes, Last.fm, ListenBrainz, and Spotify")
+    expect(stage.locator("[aria-live]")).to_have_text(re.compile(f"^Your listening age is {age}\\."))
+    assert not page.problems, page.problems
+
+    page = open_page(browser, app[0])  # as after closing TunesBack: nothing but what it saved
+    page.locator('.nav-item[data-view="setup"]').click()
+    page.locator(".recap-form").get_by_role("button", name="This year").click()
+    page.locator('.nav-item[data-view="age"]').click()
+    stage = page.locator(".age-stage")
+    expect(stage).to_have_attribute("data-act", "done")
+    expect(stage.locator(".age-value")).to_have_text(age)
+    expect(page.get_by_role("button", name="Calculate")).to_have_count(0)
+
+    page.get_by_role("button", name="Replay").click()
+    page.locator('.age-stage[data-act="search"]').wait_for(timeout=8000)
+    page.get_by_role("button", name="Skip").click()
+    expect(stage).to_have_attribute("data-act", "done")
+    expect(stage.locator(".age-value")).to_have_text(age)
+    assert not page.problems, page.problems
+    page.close()
+
+
 def test_choose_the_sources_of_a_recap(page, app):
     """On the Library page: any mix of them, and a word about the ones that don't have the period."""
     expect = sync_api.expect

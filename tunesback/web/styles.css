@@ -803,37 +803,46 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
 .key-edit .folder-row { margin-top: 2px; }
 
 /* ---------- Listening age ---------- */
-.age-intro, .age-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 28px; }
-.age-intro h2, .age-empty h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 8px 0 0; }
-.age-intro p, .age-empty p { max-width: 540px; margin: 0 0 10px; }
-.age-orbit { position: relative; width: 96px; height: 96px; display: grid; place-items: center; color: var(--accent); }
-.age-orbit .icon { width: 40px; height: 40px; position: relative; }
-.age-orbit span { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: radar 2.6s ease-out infinite; }
-.age-orbit span:nth-child(2) { animation-delay: 0.85s; }
-.age-orbit span:nth-child(3) { animation-delay: 1.7s; }
+.age-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 28px; }
+.age-empty h2, .age-head h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.age-empty p { max-width: 540px; margin: 0 0 10px; }
 .age-stage { display: flex; flex-direction: column; gap: 16px; }
-.age-hero { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 28px; align-items: center; padding: 28px; overflow: hidden; }
-.age-number { display: flex; flex-direction: column; gap: 6px; }
-.age-value { font-size: 104px; font-weight: 800; letter-spacing: -0.05em; line-height: 0.95; color: var(--accent); font-variant-numeric: tabular-nums; }
-.age-era { font-size: 18px; font-weight: 700; }
-.age-chart { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.age-bars { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 200px; padding-top: 28px; }
-.age-bar { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; min-width: 0; }
-.age-bar span { display: block; width: 100%; height: var(--h); border-radius: 3px 3px 1px 1px; background: var(--surface-3); transition: background 160ms ease; }
-.age-bar.in span { background: var(--accent); }
+.age-hero { position: relative; display: flex; flex-direction: column; gap: 18px; padding: 26px 32px 20px; overflow: hidden; }
+.age-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; min-height: 194px; }
+.age-head p.muted { max-width: 620px; margin: 10px 0 20px; }
+.age-head p.age-from { margin: 4px 0 0; font-size: 14px; }
+.age-head > .btn { flex: none; margin: -6px -10px 0 0; }
+.age-value { margin: 6px 0 8px -4px; font-size: 104px; font-weight: 800; letter-spacing: -0.05em; line-height: 0.95; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; transform-origin: 0 80%; transition: color 200ms ease; }
+.age-line { font-size: 18px; font-weight: 700; }
+.age-chart { display: flex; flex-direction: column; min-width: 0; }
+.age-bars { position: relative; display: flex; align-items: flex-end; height: 190px; padding-top: 30px; }
+.age-bar { position: relative; flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; min-width: 0; padding: 0 min(1.5px, 8%); }
+.age-bar::after { content: ""; position: absolute; left: min(1.5px, 8%); right: min(1.5px, 8%); bottom: -5px; height: 2px; border-radius: 1px; background: var(--surface-3); }
+.age-bar span { position: relative; display: block; width: 100%; border-radius: 3px 3px 1px 1px; background: var(--age-bar, var(--surface-3)); transform-origin: bottom; transition: background 260ms ease; }
+.age-bar.best span { background: color-mix(in srgb, var(--accent) 42%, var(--surface-3)); }
+.age-bar.lit span { background: var(--accent); transition-duration: 90ms; }
 .age-window {
-  position: absolute; top: 22px; bottom: -4px; border-radius: 8px; pointer-events: none;
-  background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent);
+  position: absolute; left: 0; top: 24px; bottom: -8px; border-radius: 8px; pointer-events: none;
+  background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); transition: opacity 200ms ease;
 }
 .age-window span {
-  position: absolute; top: -20px; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  font-size: 12px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums;
+  position: absolute; top: -21px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font-size: 13px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums;
 }
-.age-ticks { position: relative; height: 16px; font-size: 11px; color: var(--faint); }
+.age-ticks { position: relative; height: 16px; margin-top: 12px; font-size: 12px; color: var(--faint); }
 .age-ticks span { position: absolute; top: 0; transform: translateX(-50%); }
-.age-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.age-fact { display: flex; flex-direction: column; gap: 4px; }
-.age-fact b { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+
+/* From 18 to today, under the years. */
+.age-life { position: relative; height: 40px; margin-top: 10px; font-size: 13px; font-weight: 700; transition: opacity 200ms ease; }
+.age-life i { position: absolute; top: 0; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface); }
+.age-life small { position: absolute; top: 19px; left: 50%; transform: translateX(-50%); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; transition: opacity 160ms ease; }
+.age-line-gone { position: absolute; top: 5px; height: 4px; border-radius: 2px; background: var(--accent); transform-origin: left; }
+.age-then { position: absolute; top: 0; width: 0; }
+.age-then i { background: var(--surface); box-shadow: inset 0 0 0 4px var(--accent), 0 0 0 3px var(--surface); }
+.age-then small { color: var(--muted); }
+.age-then.beside small { top: -2px; left: auto; right: 14px; transform: none; }
+.age-now { position: absolute; top: 0; }
+
 .age-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; flex-wrap: wrap; }
 .age-choices { display: flex; flex-direction: column; gap: 14px; }
 .age-choices .card-title { margin-bottom: 0; }
@@ -852,7 +861,6 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
   font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .age-method .hint { margin-top: 16px; }
-.age-intro + .age-method { margin-top: 16px; }
 
 /* The Overview card: greyed until worked out, a question until you choose, then the age. */
 .age-locked { background: var(--surface-2); box-shadow: none; }
@@ -864,26 +872,24 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
 .age-card.pop { animation: pop-in 320ms cubic-bezier(0.2, 0.7, 0.3, 1); }
 .card.folding { opacity: 0; transform: scale(0.96); transition: opacity 200ms ease, transform 200ms ease; }
 
-/* The reveal: bars grow, the window sweeps, then the rest rises in. */
-.age-stage.playing .age-bar span { height: 0; }
-.age-stage.playing.grow .age-bar span { height: var(--h); transition: height 700ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay), background 160ms ease; }
-.age-stage.playing .age-window { opacity: 0; transition: opacity 200ms ease; }
-.age-stage.playing.sweeping .age-window { opacity: 1; }
-.age-stage.playing .age-value { color: var(--muted); }
-.age-stage.playing .age-era, .age-stage.playing .age-facts, .age-stage.playing .age-choices, .age-stage.playing .age-method { opacity: 0; }
-.age-stage.done .age-value { animation: age-pop 650ms cubic-bezier(0.3, 1.5, 0.5, 1); }
-.age-stage.done .age-era { animation: age-rise 500ms 150ms both cubic-bezier(0.2, 0.7, 0.3, 1); }
-.age-stage.done .age-fact { animation: age-rise 500ms both cubic-bezier(0.2, 0.7, 0.3, 1); }
-.age-stage.done .age-fact:nth-child(1) { animation-delay: 300ms; }
-.age-stage.done .age-fact:nth-child(2) { animation-delay: 380ms; }
-.age-stage.done .age-fact:nth-child(3) { animation-delay: 460ms; }
-.age-stage.done .age-fact:nth-child(4) { animation-delay: 540ms; }
-.age-stage.done .age-choices { animation: age-rise 500ms 640ms both cubic-bezier(0.2, 0.7, 0.3, 1); }
-.age-stage.done .age-method { animation: age-rise 500ms 760ms both cubic-bezier(0.2, 0.7, 0.3, 1); }
-.age-stage.done .age-window { animation: age-glow 900ms ease-out; }
-@keyframes age-pop { 0% { transform: scale(0.9); color: var(--muted); } 45% { transform: scale(1.08); } 100% { transform: none; } }
-@keyframes age-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes age-glow { 0% { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 0 var(--accent-soft); } 100% { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 14px transparent; } }
+/* Which moment of the working-out it is (views/age.js): intro, count, search, era, age, done. */
+.age-stage:is([data-act="count"], [data-act="search"]) .age-value { color: var(--text); }
+.age-stage:is([data-act="intro"], [data-act="count"]) .age-window,
+.age-stage:is([data-act="intro"], [data-act="count"], [data-act="search"], [data-act="era"]) .age-life { opacity: 0; }
+.age-stage:not([data-act="done"]) .age-from { visibility: hidden; }
+.age-stage:not([data-act="done"]) .age-choices { display: none; }
+.age-steps li, .age-step-num, .age-step-example { transition: opacity 260ms ease, background 260ms ease, color 260ms ease; }
+.age-stage[data-act="count"] li:nth-child(n+2), .age-stage[data-act="search"] li:nth-child(n+3), .age-stage[data-act="era"] li:nth-child(4) { opacity: 0.4; }
+.age-stage[data-act="count"] li:nth-child(1) .age-step-num, .age-stage[data-act="search"] li:nth-child(2) .age-step-num,
+.age-stage[data-act="era"] li:nth-child(3) .age-step-num, .age-stage[data-act="age"] li:nth-child(4) .age-step-num { background: var(--accent); color: var(--accent-text); }
+.age-stage:is([data-act="intro"], [data-act="count"]) .age-step-example, .age-stage[data-act="search"] li:nth-child(n+2) .age-step-example,
+.age-stage:is([data-act="era"], [data-act="age"]) li:nth-child(4) .age-step-example { opacity: 0; }
+.age-stage.landed .age-value { animation: age-land 520ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+.age-stage.landed .age-now i { animation: age-ring 900ms ease-out; }
+.age-stage.landed :is(.age-from, .age-choices) { animation: age-rise 420ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+@keyframes age-land { 40% { transform: scale(1.09); } }
+@keyframes age-ring { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 16px transparent; } }
+@keyframes age-rise { from { opacity: 0; transform: translateY(8px); } }
 
 /* ---------- Dev space ---------- */
 .dev-note { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; color: var(--muted); font-size: 14px; }
@@ -934,8 +940,6 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
 
 @media (max-width: 1100px) {
   .dev-grid { grid-template-columns: minmax(0, 1fr); }
-  .age-hero { grid-template-columns: minmax(0, 1fr); }
-  .age-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .age-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

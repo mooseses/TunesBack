@@ -30,7 +30,10 @@ def normalize_key(value: Optional[str]) -> str:
     """Case- and accent-insensitive key used to match tracks across snapshots."""
     if not value:
         return ""
-    folded = unicodedata.normalize("NFKD", value.casefold())
+    folded = value.casefold()
+    if folded.isascii():  # nothing to take apart, and it's asked for a lot
+        return folded
+    folded = unicodedata.normalize("NFKD", folded)
     return "".join(c for c in folded if not unicodedata.combining(c))
 
 

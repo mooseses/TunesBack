@@ -91,9 +91,9 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
 
 ### Listening Age
 
-The era you keep coming back to: TunesBack finds the five release years you played most and works out how old you'd be
-if you were 18 in the middle of them. It has its own page, explained step by step with your own numbers, and
-it only appears on the Overview or in Wrapped if you choose. [How it's calculated](#listening-age-1).
+The era you keep coming back to: from everything you've ever played, TunesBack finds the five release years you played
+most and works out how old you'd be if you were 18 in the middle of them. Its own page plays the working-out with your
+own numbers, and it only appears on the Overview or in Wrapped if you choose. [How it's calculated](#listening-age-1).
 
 ### At home on every system
 
@@ -187,8 +187,15 @@ the calendar button means the recap you're looking at has such a gap.
 
 ### Combining sources
 
-With several sources, you say whether they record the **same** listening (iTunes scrobbling to Last.fm: each song
-counts once, from the source with more plays) or **separate** listening (your phone and your computer: plays add up).
+Plays from different apps add up. The same play noted by several of them counts once:
+
+- **Sources that log every listen** (Last.fm, ListenBrainz, Spotify, Plex, a Rockbox player's log) are compared play by
+  play: the same song at the same time is one listen, so Spotify scrobbling to Last.fm doesn't count twice.
+- **Play counts** (iTunes, foobar2000) don't say when each play was. If you use one together with Last.fm or
+  ListenBrainz, TunesBack asks whether that app sends its plays there. If it does, each song counts once, from the
+  source with more plays; if it doesn't, they add up.
+- **The same library twice** (two exports of it, or a library you moved from one app to another with its play
+  counts) counts once.
 
 Songs are matched across sources by title and main artist, ignoring case, accents and the way services spell
 the rest differently: curly or straight quotes, an "[Explicit]" tag, featured artists in the title or the artist
@@ -213,7 +220,10 @@ out of the period, rather than counting its whole history in it.
 
 ### Listening Age
 
-1. Add up the period's plays by each song's release year.
+It's about everything you've ever played in all of your sources, whatever period your recap covers, so it gets
+better with each one you add.
+
+1. Add up all of your plays by each song's release year.
 2. Slide a five-year window over those years and find the window with the most plays: your era.
 3. Assume you were 18 in the middle of it: **Listening Age = this year − (middle of your era − 18)**.
 

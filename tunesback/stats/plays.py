@@ -19,6 +19,8 @@ from .report import split_artists
 AVERAGE_SONG_MS = 210_000
 # Discoveries are only meaningful with some history before the period to compare against.
 DISCOVERY_HISTORY_DAYS = 30
+# Two sources can note one play at its start and its end, by clocks that are this much apart.
+CLOCKS_APART = 120
 
 
 def song_key(name: str, artist: str) -> tuple[str, str]:
@@ -73,9 +75,13 @@ def activity_from_plays(rows: Sequence[Mapping], enricher: Enricher,
     Returns (activity, the counted listens, whether some times were estimated).
     A song is a new find when its first play ever falls in the period.
     """
-    groups: dict[tuple, list[Mapping]] = defaultdict(list)
+    by_track: dict[int, list[Mapping]] = defaultdict(list)
     for row in rows:
-        groups[(normalize_key(row["name"]), normalize_key(row["artist"]), normalize_key(row["album"]))].append(row)
+        by_track[row["track_id"]].append(row)
+    groups: dict[tuple, list[Mapping]] = defaultdict(list)
+    for own in by_track.values():
+        first = own[0]
+        groups[normalize_key(first["name"]), normalize_key(first["artist"]), normalize_key(first["album"])] += own
 
     activity: list[TrackActivity] = []
     listens: list[Listen] = []
@@ -117,15 +123,46 @@ def activity_from_plays(rows: Sequence[Mapping], enricher: Enricher,
     return activity, listens, estimated
 
 
+def each_play_once(logs: Sequence[Sequence[Mapping]]) -> list[list[Mapping]]:
+    """Several sources' listens (rows from LibraryStore.plays), without the ones a source before them
+    has too: the same song at the same time. Each listen can only be the same as one other, so a song
+    on repeat keeps all of its plays."""
+    heard: dict[tuple[str, str], list[int]] = {}
+    out = []
+    for rows in logs:
+        kept, new = [], defaultdict(list)
+        keys: dict[int, tuple[str, str]] = {}
+        reached: dict[tuple[str, str], int] = defaultdict(int)  # the listens before this one are spoken for
+        for row in rows:
+            if not row["skipped"]:
+                key = keys.get(row["track_id"])
+                if key is None:
+                    key = keys[row["track_id"]] = song_key(row["name"], row["artist"])
+                times, i, at = heard.get(key, ()), reached[key], row["played_at"]
+                apart = (row["duration_ms"] or AVERAGE_SONG_MS) // 1000 + CLOCKS_APART
+                while i < len(times) and times[i] < at - apart:
+                    i += 1
+                same = i < len(times) and times[i] <= at + apart
+                reached[key] = i + same
+                if same:
+                    continue
+                new[key].append(at)
+            kept.append(row)
+        for key, times in new.items():
+            heard[key] = sorted(heard.get(key, []) + times)
+        out.append(kept)
+    return out
+
+
 def merge(activities: Sequence[list[TrackActivity]], combine: str = "same") -> list[TrackActivity]:
     """Combine activity from several sources, matching songs by title and artist.
 
-    "same": the sources record the same listening (say, iTunes scrobbling to
-    Last.fm), so each song counts once, using the source with most plays.
-    "separate": they record different listening, so the numbers add up.
+    "same": they counted the same listening, so a song has the plays of the source with most.
+    "separate": they counted different listening, so the numbers add up.
     """
-    if len(activities) == 1:
-        return list(activities[0])
+    activities = [items for items in activities if items]
+    if len(activities) < 2:
+        return list(activities[0]) if activities else []
     merged: dict[tuple[str, str], TrackActivity] = {}
     for items in activities:
         # One source can list a song more than once (under two albums, say): those plays add up

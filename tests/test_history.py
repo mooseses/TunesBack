@@ -137,11 +137,10 @@ def test_recap_mixing_a_library_and_plays(store, library):
                     + [Play.make("Old", "Someone", "", ts(2023, 1, 1), ms_played=100_000)])
     sources = store.sources()
     year = (datetime(2025, 1, 1), datetime(2026, 1, 1))
-    same = build_recap(store, sources, *year, "same")
-    assert same.total_plays == 10  # iTunes' 10 plays win over Spotify's 6 of the same song
-    assert same.genres[0].title == "Rock" and same.timeline["total"] == 6
-    assert {s["kind"] for s in same.sources} == {"itunes", "spotify"}
-    assert build_recap(store, sources, *year, "separate").total_plays == 16
+    both = build_recap(store, sources, *year)
+    assert both.total_plays == 16  # iTunes' 10, and Spotify's 6 of the same song
+    assert both.genres[0].title == "Rock" and both.timeline["total"] == 6
+    assert {s["kind"] for s in both.sources} == {"itunes", "spotify"}
     spotify_only = build_recap(store, [s for s in sources if s["kind"] == "spotify"], None, None)
     assert spotify_only.total_plays == 7 and spotify_only.mode == "single"
     assert spotify_only.genres[0].title == "Rock"  # filled in from the library

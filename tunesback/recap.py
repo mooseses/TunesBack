@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import os
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 from .library import LibraryStore
 from .sources.others import APPS
+from .stats.listening_age import ListeningAge, calculate_listening_age
 from .stats.period import TrackActivity, period_activity
-from .stats.plays import Enricher, activity_from_plays, main_artist_key, merge, song_key, timeline
+from .stats.plays import (Enricher, Listen, activity_from_plays, each_play_once, main_artist_key, merge,
+                          song_key, timeline)
 from .stats.report import Report, report_from_activity
 
 COUNTER_MODES = ("file", "folder")
 BOTH_MODES = ("device", "database")  # these can have listens, counts, or both
+SCROBBLERS = ("lastfm", "listenbrainz")  # these play nothing: other apps tell them what they played
 NAMES = {"itunes": "iTunes", "lastfm": "Last.fm", "listenbrainz": "ListenBrainz", "spotify": "Spotify",
          "foobar2000": "foobar2000", "rockbox": "Rockbox", "plex": "Plex",
          **{app: about.name for app, about in APPS.items()}}
@@ -176,16 +179,44 @@ def _readings_in(readings: list[dict], start: Optional[datetime], end: Optional[
 
 def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[datetime], end: Optional[datetime],
                 combine: str = "same", stage=lambda text: None) -> Report:
-    """A report for [start, end) from the given sources. `start` None means all time.
+    """A report for [start, end) from the given sources (see _together). `start` None means all time."""
+    now = datetime.now()
+    together = _together(store, sources, start, end, now, combine, stage)
+    end_date = (end - timedelta(seconds=1)) if end else _latest(together.sources)
+    listens = sorted(together.listens, key=lambda l: l.at)
+    report = report_from_activity(together.activity, start, end_date,
+                                  timeline(listens, start, end, together.first_artist, together.history_start)
+                                  if listens else None, together.estimated)
+    by_id = {s["id"]: s for s in sources}
+    report.sources = [{**d, "coverage": coverage(store, by_id[d["id"]], start, end, now)} for d in together.sources]
+    return report
+
+
+@dataclass
+class _Together:
+    activity: list[TrackActivity]
+    listens: list[Listen]  # the ones among it with a time
+    sources: list[dict]  # which ones went in, and the dates each covers
+    estimated: bool  # whether some listening times are guessed
+    first_artist: dict[str, int]  # when each artist was first played, and anything was
+    history_start: Optional[int]
+
+
+def _together(store: LibraryStore, sources: Sequence[dict], start: Optional[datetime], end: Optional[datetime],
+              now: datetime, combine: str = "same", stage=lambda text: None) -> _Together:
+    """What was played in [start, end) in all of the sources.
+
+    What was played in different apps adds up. What the same play left behind in several of them counts
+    once: listens are compared by song and time (each_play_once). Libraries don't say when their plays
+    were, so `combine` says whether scrobblers have them too: "same" (they do) or "separate".
 
     A player with both logs and play counts is recapped from its logs, plus what its database
     counted before they began.
     """
     counter = [s for s in sources if is_counter(s)]
-    plays = [s for s in sources if not is_counter(s)]
-    now = datetime.now()
-    activities, described = [], []
-    listens_by_source = []
+    plays = sorted((s for s in sources if not is_counter(s)), key=lambda s: s["kind"] in SCROBBLERS)
+    counted: list[tuple[str, list[TrackActivity]]] = []  # by the app that counted
+    played, scrobbled, listens, described = [], [], [], []
     estimated = False
 
     for source in counter:
@@ -194,8 +225,7 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
         if last is None:
             described.append({"id": source["id"], "name": source_name(source), "kind": source["kind"], "covers": None})
             continue
-        activity = period_activity(store.load(last["id"]), store.load(first["id"]) if first else None)
-        activities.append(activity)
+        counted.append((source["kind"], period_activity(store.load(last["id"]), store.load(first["id"]) if first else None)))
         described.append({"id": source["id"], "name": source_name(source), "kind": source["kind"],
                           "covers": {"start": first["date"] if first else None, "end": last["date"]}})
 
@@ -220,37 +250,64 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
                 for item in earlier[0] if earlier else []:
                     first_song[song_key(item.track.name, item.track.artist)] = 0
                     first_artist[main_artist_key(item.track.artist)] = 0
-        for source in plays:
-            rows = store.plays([source["id"]], start_ts, end_ts)
-            activity, listens, guessed = activity_from_plays(rows, enricher, first_song if start else None, start_ts)
+        logs = [store.plays([source["id"]], start_ts, end_ts) for source in plays]
+        for source, rows, own in zip(plays, logs, each_play_once(logs)):
+            activity, heard, guessed = activity_from_plays(own, enricher, first_song if start else None, start_ts)
             estimated = estimated or guessed
-            listens_by_source.append(listens)
+            listens += heard
             covers = {"start": datetime.fromtimestamp(rows[0]["played_at"]).isoformat(timespec="seconds"),
                       "end": datetime.fromtimestamp(rows[-1]["played_at"]).isoformat(timespec="seconds")} if rows else None
             before = _before_the_logs(store, source, start, end)
             if before:
-                counted, first, last = before
-                activity = merge([counted, activity], "separate")
+                items, first, last = before
+                counted.append((source["kind"], items))
                 covers = {"start": first["date"] if first else None,
                           "end": max(last["date"], covers["end"]) if covers else last["date"]}
-            activities.append(activity)
+            (scrobbled if source["kind"] in SCROBBLERS else played).append(activity)
             described.append({"id": source["id"], "name": source_name(source), "kind": source["kind"], "covers": covers})
 
     stage("Crunching numbers…")
-    merged = merge(activities, combine) if activities else []
-    # The timeline comes from play sources; when they log the same listening, use the fullest one.
-    if combine == "separate":
-        listens = sorted((l for group in listens_by_source for l in group), key=lambda l: l.at)
-    else:
-        listens = max(listens_by_source, key=len, default=[])
+    untimed = merge([_counted_together(counted), merge(scrobbled, "separate")],
+                    "separate" if combine == "separate" else "same")
+    return _Together(merge([untimed, *played], "separate"), listens, described, estimated, first_artist, history_start)
 
-    end_date = (end - timedelta(seconds=1)) if end else _latest(described)
-    report = report_from_activity(merged, start, end_date,
-                                  timeline(listens, start, end, first_artist, history_start) if listens else None,
-                                  estimated)
-    by_id = {s["id"]: s for s in sources}
-    report.sources = [{**d, "coverage": coverage(store, by_id[d["id"]], start, end, now)} for d in described]
-    return report
+
+def _counted_together(counted: list[tuple[str, list[TrackActivity]]]) -> list[TrackActivity]:
+    """The plays that several apps counted. They add up, unless it's one library twice: its exports,
+    or one that another app started out with."""
+    apps: list[tuple[str, list[TrackActivity]]] = []
+    for kind, activity in counted:
+        for i, (other, items) in enumerate(apps):
+            if kind == other or _same_library(items, activity):
+                apps[i] = (other, merge([items, activity], "same"))
+                break
+        else:
+            apps.append((kind, activity))
+    return merge([activity for _, activity in apps], "separate")
+
+
+def _same_library(a: list[TrackActivity], b: list[TrackActivity]) -> bool:
+    """Whether at least half of the songs in both were played equally often. (Not looking at ones
+    played once or twice: those often are by chance.)"""
+    counts = [Counter(), Counter()]
+    for count, activity in zip(counts, (a, b)):
+        for item in activity:
+            count[song_key(item.track.name, item.track.artist)] += item.plays
+    shared = [(n, counts[1][key]) for key, n in counts[0].items() if n > 2 and counts[1][key] > 2]
+    return len(shared) >= 10 and 2 * sum(x == y for x, y in shared) >= len(shared)
+
+
+def listening_age(store: LibraryStore, combine: str = "same", now: Optional[datetime] = None) -> Optional[ListeningAge]:
+    """The listening age, from everything that was ever played in every source."""
+    now = now or datetime.now()
+    sources = store.sources()
+    activity = _together(store, sources, None, None, now, combine).activity
+    years: Counter = Counter()
+    for item in activity:
+        years[item.track.year or 0] += item.plays
+    age = calculate_listening_age(years, now.year)
+    return age and replace(age, plays=years.total(),
+                           sources=list(dict.fromkeys(NAMES.get(s["kind"]) or source_name(s) for s in sources)))
 
 
 def _latest(described: list[dict]) -> datetime:

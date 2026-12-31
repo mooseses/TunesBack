@@ -16,6 +16,9 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 ### Changed
 
+- **Plays from different sources add up**, and a play that several of them noted counts once. TunesBack used to ask whether your sources "record the same listening" and, unless you changed it, only counted each song from the source with the most plays: with iTunes and Plex, for example, the plays of one of them went missing. Now it works that out by itself, and asks one thing only when it can't know: whether iTunes or foobar2000 sends its plays to Last.fm or ListenBrainz. Recaps of several sources can show more plays than before.
+- **Listening age is about everything you've ever played**, in all of your sources, instead of the recap's period. Yours may change.
+- **Listening age has a new reveal** that shows the working-out: your plays by release year, the search for your five years, and the count from 18 to today. It plays once, and TunesBack remembers the result; *Replay* shows it again.
 - **The Library page is new:** one timeline of your sources with the recap to make from them. Reading, syncing and removing them is on the Services page.
 - An iTunes or foobar2000 library whose readings are mostly from outside the period is left out of a recap of several sources, instead of counting plays from another time.
 - **The [privacy policy](https://github.com/mooseses/TunesBack/blob/main/PRIVACY.md) now covers Plex:** what's sent to plex.tv and to your server, that the sign-in stays on this computer, and how to end it. Nothing changes if you don't connect Plex.
@@ -23,6 +26,7 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 ### Fixed
 
+- **Listening age** no longer asks you to calculate it again each time TunesBack opens, or counts years that are still to come in your era.
 - **Rockbox:** listens are dated when the song started, not when it ended. Those from earlier betas are corrected once, the next time TunesBack opens. Two songs logged in the same second no longer count as one.
 - **ListenBrainz:** listens in the same second no longer go missing, or get removed by a later sync, when one page of your history ends between them.
 - **Spotify:** downloads from before 2023 (`endsong_0.json`), and ones zipped again on a Mac, are read instead of turned away.

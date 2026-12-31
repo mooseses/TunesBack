@@ -32,13 +32,14 @@ from ..cards.themes import THEMES
 from ..library import LibraryStore, ReadingResult, play_key
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
-from ..recap import NAMES, build_recap, coverage, is_counter, server_name, source_name
+from ..recap import NAMES, SCROBBLERS, build_recap, coverage, is_counter, listening_age, server_name, source_name
 from ..sources import foobar2000, http, itunes_xml, lastfm, others, plex, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
 from ..sources.listenbrainz import ListenBrainz
 from ..sources.plex import Plex
 from ..sources.plays import Play, SourceError, SourceRemoved, Stopped, sync_history
+from ..stats.listening_age import ListeningAge
 from ..stats.report import Report, build_report
 from . import connect, devtools, launch
 from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir
@@ -73,6 +74,7 @@ class Api:
         self._analysis_lock = threading.Lock()
         self._report: Optional[Report] = None
         self._report_version = 0
+        self._age: Optional[tuple[tuple, Optional[ListeningAge]]] = None  # and what it was worked out from
         self._card_lock = threading.Lock()
         self._card_data: Optional[CardData] = None
         self._card_data_key: Optional[tuple] = None
@@ -682,6 +684,7 @@ class Api:
                                           "play_count", "first_play", "last_play")}
         out["name"] = source_name(source) if source else None
         out["counter"] = is_counter(source) if source else False
+        out["scrobbler"] = source.get("kind") in SCROBBLERS
         options = source.get("options") or {}
         out["server"] = server_name(source)
         out["player"] = options.get("player")
@@ -737,7 +740,10 @@ class Api:
             raise UserError("An analysis is already running.")
         self._cancel["analysis"].clear()
         try:
+            combine = "separate" if combine == "separate" else "same"
             report = self._readings_report(end, start) if end is not None else self._range_report(sources, period, combine)
+            self._stage("Working out your listening age…")
+            report.listening_age = self._listening_age(combine)
             self._stage("Done")
             with self._lock:
                 self._report = report
@@ -749,6 +755,13 @@ class Api:
             with self._lock:
                 self._progress["analysis"] = {"running": False, "stage": ""}
             self._analysis_lock.release()
+
+    def _listening_age(self, combine: str) -> Optional[ListeningAge]:
+        """From everything in the library, so it stays the same until something is added to it."""
+        key = (self.store.changes(), combine, datetime.now().year)
+        if self._age is None or self._age[0] != key:
+            self._age = key, listening_age(self.store, combine)
+        return self._age[1]
 
     def _readings_report(self, end: int, start: Optional[int]) -> Report:
         readings = {r["id"]: r for r in self.store.readings()}
@@ -793,7 +806,7 @@ class Api:
         if not chosen:
             raise UserError("Pick a source first.")
         start, end = self._dates(period)
-        report = build_recap(self.store, chosen, start, end, "separate" if combine == "separate" else "same", self._stage)
+        report = build_recap(self.store, chosen, start, end, combine, self._stage)
         if not report.total_plays and not report.total_skips:
             raise UserError("There are no plays in that period. Try a longer one, or another source.")
         return report
