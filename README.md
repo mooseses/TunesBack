@@ -50,7 +50,7 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
 
 - **Which Mac?** Apple menu → About This Mac: "Chip: Apple M…" is Apple silicon, "Processor: Intel…" is Intel.
 - **macOS, first launch:** the app isn't notarized yet, so macOS asks first. Open **System Settings → Privacy & Security** and choose **Open Anyway**.
-- **Linux:** every package brings its own Qt, so it doesn't depend on your system's web view. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). The Flatpak uses Flathub's `org.freedesktop.Platform` 24.08 runtime.
+- **Linux:** every package brings its own Qt, so it doesn't depend on your system's web view. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). The Flatpak uses Flathub's `org.freedesktop.Platform` 26.08 runtime. On KDE, a Flatpak can't use network drives by itself: if your library or songs are on one, choose another package, such as the AppImage.
 - **Updates:** TunesBack checks GitHub once a day and offers new versions; you can also use **About TunesBack → Check for Updates**. Betas are offered to beta users, or to anyone who turns on **Settings → Get beta versions**.
 
 ## Features
