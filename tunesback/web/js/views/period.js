@@ -295,9 +295,9 @@ function row(source, compact, include) {
   const box = state.sources.length > 1
     && h("input", { type: "checkbox", id: `source-${source.id}`, onchange: (e) => include(source, e.target.checked) });
   const status = h("small");
-  const [has, uses, before, after] = ["has", "uses", "gap", "gap"].map((kind) => h(`span.tl-${kind}`));
+  const [has, uses, before, after, early, late] = ["has", "uses", "gap", "gap", "extra", "extra"].map((kind) => h(`span.tl-${kind}`));
   const dots = source.counter ? state.readings.filter((r) => r.source_id === source.id).map((r) => [midnight(r.date), h("span.tl-reading")]) : [];
-  const track = h("span.tl-track", { "aria-hidden": "true" }, has, uses, before, after, dots.map(([, dot]) => dot));
+  const track = h("span.tl-track", { "aria-hidden": "true" }, has, uses, before, after, early, late, dots.map(([, dot]) => dot));
   const element = h("label.source-row", box, brandIcon(source.kind, compact ? 26 : 34),
     h("span.source-text", h("b", { title: source.server ?? source.path }, nameOf(source)), status), track);
 
@@ -315,9 +315,13 @@ function row(source, compact, include) {
     place(has, at, wholeSpan(source));
     const start = period.start ?? from;
     place(uses, at, used && { start: used.start ?? from, end: used.end });
-    const missing = on && hasGap(source) && period.start !== null;
+    const flagged = on && hasGap(source);
+    const missing = flagged && period.start !== null;
     place(before, at, missing && { start, end: used ? used.start ?? start : period.end });
-    place(after, at, on && hasGap(source) && used && { start: Math.max(used.end, start), end: period.end });
+    place(after, at, flagged && used && { start: Math.max(used.end, start), end: period.end });
+    // Counted, but from outside the period.
+    place(early, at, flagged && used && { start: used.start ?? from, end: start });
+    place(late, at, flagged && used && { start: period.end, end: used.end });
     for (const [ms, dot] of dots) dot.style.left = `${at(ms)}%`;
     const span = wholeSpan(source); // readings too close together to tell apart as dots are thin lines
     track.classList.toggle("dense", dots.length > 1 && (at(span.end) - at(span.start)) / (dots.length - 1) < (compact ? 5 : 2.2));
@@ -330,15 +334,15 @@ function statusText(source, period, compact) {
   const used = usedSpan(source, period);
   const how = coverageOf(source)?.state;
   if (how === "none") return wholeSpan(source) ? "Nothing from this period" : "Nothing yet";
-  if (how === "part") return used.start === null || period.start === null ? `Only up to ${shortDate(asDate(used.end))}` : `Only ${range(used)}`;
+  const dates = (word) => (compact ? "" : `${word} `) + range(used); // the panel only has room for the dates
+  if (how === "part") return used.start === null || period.start === null ? `Only up to ${shortDate(asDate(used.end))}` : dates("Only");
   if (!source.counter) {
     const listens = `${number(source.play_count || 0)} listens`;
     return compact ? listens : `${listens} since ${shortDate(asDate(dayOf(source.first_play)))}`;
   }
-  const readings = plural(source.reading_count, "reading");
-  if (!used) return readings;
-  const counts = used.start === null ? `up to ${shortDate(asDate(used.end))}` : range(used);
-  return compact ? counts[0].toUpperCase() + counts.slice(1) : `${readings} · ${counts}`;
+  if (!used) return plural(source.reading_count, "reading");
+  if (used.start === null) return `Up to ${shortDate(asDate(used.end))}`;
+  return how === "wide" ? dates("Counts") : range(used);
 }
 
 /** Labels for the timeline: years, or months when it's short. */
@@ -400,6 +404,7 @@ function missingText(source, period) {
   if (used) {
     if (coverageOf(source).state === "wide") return `counts what you played ${range(used)}, which is more than this period.`;
     if (period.start === null) return `only goes up to ${shortDate(asDate(used.end))}.`;
+    if (used.start < period.start || used.end > period.end) return `counts what you played ${range(used)}, not exactly this period.`;
     return `only has ${range(used)} of this period.`;
   }
   if (!source.counter) return `has nothing from this period. Its listens are from ${range({ ...has, end: has.end - DAY })}.`;

@@ -316,6 +316,7 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
 .tl-has { background: var(--surface-3); }
 .tl-uses { background: var(--accent); min-width: 4px; }
 .tl-gap { background: repeating-linear-gradient(-45deg, #f59e0b 0 2px, transparent 2px 6px); border-radius: 3px !important; opacity: 0.75; }
+.tl-extra { background: #f59e0b; }
 .tl-track > .tl-reading { width: 6px; height: 6px; top: 2px; bottom: auto; margin-left: -3px; background: var(--surface); box-shadow: 0 0 0 1.5px var(--faint); }
 .tl-track.dense > .tl-reading { width: 1.5px; height: auto; top: 0; bottom: 0; margin-left: -0.75px; box-shadow: none; }
 .source-row.out .tl-has { opacity: 0.6; }

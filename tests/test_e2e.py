@@ -765,15 +765,55 @@ def test_a_library_read_many_times(browser, tmp_path):
         page.locator('.nav-item[data-view="setup"]').click()
         page.locator("#select-start").select_option(index=2)
         page.locator("#select-end").select_option(index=3)
-        expect(page.locator(".source-row")).to_contain_text("6 readings · Feb 15 – Apr 15, 2024")
+        expect(page.locator(".source-row")).to_contain_text("Feb 15 – Apr 15, 2024")
         page.locator(".recap-form").get_by_role("button", name="Last year").click()
         expect(page.locator(".recap-alert")).to_contain_text("has nothing from this period. Its readings are from Jan 15 – Jun 15, 2024.")
         expect(page.get_by_role("button", name="Generate recap")).to_be_disabled()
         page.get_by_role("button", name="Use Jan 15 – Jun 15, 2024").click()
         expect(page.locator(".recap-alert")).to_have_count(0)
-        expect(page.locator(".source-row")).to_contain_text("6 readings · Jan 15 – Jun 15, 2024")
+        expect(page.locator(".source-row")).to_contain_text("Jan 15 – Jun 15, 2024")
         page.get_by_role("button", name="Generate recap").click()
         expect(page.locator(".kpi", has_text="New plays").locator(".value")).to_have_text("50")
+        assert not page.problems, page.problems
+        page.context.close()
+
+
+@pytest.mark.parametrize("until, says", [
+    ((12, 31), "counts what you played Nov 1, {0} – Dec 31, {1}, which is more than this period."),
+    ((10, 1), "counts what you played Nov 1, {0} – Oct 1, {1}, not exactly this period."),
+])
+def test_plays_from_outside_the_period_are_marked(browser, tmp_path, until, says):
+    """A library read in November and then not until the year was over: part of its line isn't of that year."""
+    expect = sync_api.expect
+    year = datetime.now().year - 1
+    exports, home = tmp_path / "exports", tmp_path / "home"
+    exports.mkdir()
+    home.mkdir()
+    write_library(exports / "1.xml", [track(1, "Airbag", plays=10)], datetime(year - 1, 11, 1))
+    write_library(exports / "2.xml", [track(1, "Airbag", plays=30)], datetime(year, *until))
+    with running(home, "--exports", str(exports)) as (url, _):
+        page = open_page(browser, url)
+        page.locator('.nav-item[data-view="setup"]').click()
+        page.locator(".recap-form").get_by_role("button", name="Last year").click()
+        expect(page.locator(".recap-alert")).to_contain_text(says.format(year - 1, year))
+        page.wait_for_timeout(400)  # the timeline slides
+        outside = page.locator(".tl-extra:visible")
+        expect(outside).to_have_count(1)
+        line, mark, period = (page.locator(part).bounding_box() for part in (".tl-uses", ".tl-extra:visible", ".tl-band"))
+        assert mark["x"] == pytest.approx(line["x"], abs=1)
+        assert mark["x"] + mark["width"] == pytest.approx(period["x"], abs=1)
+        # At the smallest size of the window, the dates still fit: here and in the calendar button's panel.
+        page.set_viewport_size({"width": 980, "height": 660})
+        fits = "e => e.scrollWidth <= e.clientWidth"
+        assert page.locator(".source-text small").evaluate(fits)
+        page.locator('.nav-item[data-view="overview"]').click()
+        page.locator("#period-chip").click()
+        expect(page.locator("#period-panel .source-row")).to_contain_text(f"Nov 1, {year - 1}")
+        assert page.locator("#period-panel .source-text small").evaluate(fits)
+        # Dates the library does have, to the day: nothing is outside.
+        page.get_by_role("button", name=f"Use Nov 1, {year - 1}").click()
+        expect(page.locator(".recap-alert")).to_have_count(0)
+        expect(outside).to_have_count(0)
         assert not page.problems, page.problems
         page.context.close()
 

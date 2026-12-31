@@ -180,7 +180,8 @@ over it. Tick the sources the recap should use; ones you connect later are inclu
 Not every source has every period. An account or a player's log has each listen from the day it began. An iTunes or
 foobar2000 library only has its readings, and a Spotify download ends when you asked for it. When a source you ticked
 doesn't have the whole period, TunesBack says so before you make the recap, shows the gap, and offers the dates your
-sources do have. A library is counted between its two readings closest to the period's ends. When they say
+sources do have. A library is counted between its two readings closest to the period's ends; if that
+takes in time outside the period, that part of its line is yellow. When they say
 nothing about the period (most of the time between them lies outside it), the recap leaves the library out. A dot on
 the calendar button means the recap you're looking at has such a gap.
 
