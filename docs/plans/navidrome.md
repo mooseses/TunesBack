@@ -1,6 +1,6 @@
 # Plan: sign in to Navidrome
 
-Status: proposed, for the release after 2.0 Beta 4. Nothing is built yet.
+Status: on hold until someone who uses Navidrome can test it. Nothing is built yet.
 
 **Goal:** connect a Navidrome server with its address, user name and password, and get every listen with its time,
 new ones each time TunesBack opens. Today that takes the server's `navidrome.db` file, which is out of reach when
