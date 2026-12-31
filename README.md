@@ -92,8 +92,8 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
 ### Listening Age
 
 The era you keep coming back to: from everything you've ever played, TunesBack finds the five release years you played
-most and works out how old you'd be if you were 18 in the middle of them. Its own page plays the working-out with your
-own numbers, and it only appears on the Overview or in Wrapped if you choose. [How it's calculated](#listening-age-1).
+most and works out how old you'd be if you were 18 in the middle of them. Its own page
+explains it with your own numbers, and it only appears on the Overview or in Wrapped if you choose. [How it's calculated](#listening-age-1).
 
 ### At home on every system
 

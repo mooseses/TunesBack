@@ -27,6 +27,9 @@ const chosenSources = () => state.sources.filter(isChosen);
 const nameOf = (source) => (source.mode === "account" && state.sources.filter((s) => s.kind === source.kind).length === 1
   ? NAMES[source.kind] : sourceLabel(source));
 
+/** Whether libraries send their plays to the scrobblers. (Beta 3 asked it another way, and saved `combine`.) */
+const scrobbles = () => recap().scrobbles ?? recap().combine !== "separate";
+
 const setRecap = (changes) => saveSettings({ recap: { ...recap(), ...changes } });
 
 /** A library on its own is recapped between two readings you pick, unless you'd rather have dates. */
@@ -116,7 +119,7 @@ export function canGenerate() {
 
 /** What analyze() needs for the current choice. */
 export function analysisRequest() {
-  const combine = recap().scrobbles === false ? "separate" : "same"; // for the listening age, also with one source
+  const combine = scrobbles() ? "same" : "separate"; // for the listening age, also with one source
   if (usesReadings()) {
     const { start, end } = chosenReadings();
     return { start: start?.id ?? null, end: end?.id, combine };
@@ -258,13 +261,12 @@ function addingUp(change) {
     return h("p.hint.adding-up", `Plays from ${list(names(used))} add up.`,
       used.some((s) => !s.counter) && " A play that's in more than one of them counts once.");
   }
-  const scrobbles = recap().scrobbles !== false;
   const one = libraries.length === 1;
   return h("div.combine.adding-up",
     h("div",
       h("b", `${one ? "Does" : "Do"} ${list(libraries)} send ${one ? "its" : "their"} plays to ${list(scrobblers, "disjunction")}?`),
-      h("p", scrobbles ? "Then a play that's in both counts once." : "Then their plays add up.")),
-    segmented([["yes", "Yes"], ["no", "No"]], scrobbles ? "yes" : "no",
+      h("p", scrobbles() ? "Then a play that's in both counts once." : "Then their plays add up.")),
+    segmented([["yes", "Yes"], ["no", "No"]], scrobbles() ? "yes" : "no",
       (answer) => change({ scrobbles: answer === "yes" }), "Scrobbles"));
 }
 

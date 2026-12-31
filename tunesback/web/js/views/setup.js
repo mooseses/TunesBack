@@ -116,7 +116,7 @@ function readingsCard() {
   const where = (x) => (counters.size > 1 ? `${name(x)} ` : "") +
     (x.mode === "folder" ? "exports" : x.mode === "device" ? "player" : "library");
   return h("details.card.readings",
-    h("summary", h("b", "Readings"), h("span.muted", `${number(readings.length)} so far. Each one is a library's play counts on that day.`), icon("chevron")),
+    h("summary.fold", h("b", "Readings"), h("span.muted", `${number(readings.length)} so far. Each one is a library's play counts on that day.`), icon("chevron")),
     state.info.desktop && state.sources.some((s) => s.kind === "itunes" || s.kind === "foobar2000")
       && h("button.btn", { type: "button", onclick: importExports }, icon("calendar"), "Import older exports…"),
     h("div.snapshot-list", { role: "list" }, [...readings].reverse().map((x) => h("div.snapshot-row", { role: "listitem" },

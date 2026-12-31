@@ -423,7 +423,7 @@ def source_in_form(page, name: str):
     return page.locator(".recap-form .source-row", has_text=name)
 
 
-def test_whether_a_library_scrobbles(page):
+def test_whether_a_library_scrobbles(page, app, browser):
     """The only thing about adding sources up that can't be seen from them, so it's asked. Nothing else is."""
     expect = sync_api.expect
     page.locator('.nav-item[data-view="setup"]').click()
@@ -445,8 +445,16 @@ def test_whether_a_library_scrobbles(page):
     adding_up.get_by_role("button", name="Yes").click()
     source_in_form(page, "iTunes").click()
     expect(adding_up).to_have_text("Plays from Last.fm, ListenBrainz, and Spotify add up. A play that's in more than one of them counts once.")
-    source_in_form(page, "iTunes").click()
+    with page.expect_response(lambda r: "update_settings" in r.url):  # a click is saved a moment later
+        source_in_form(page, "iTunes").click()
     assert not page.problems, page.problems
+
+    # Beta 3 asked whether the sources record "separate" listening: that's a no.
+    page.evaluate("""import("/js/api.js").then(({ call }) => call("update_settings", { changes: { recap: { preset: "all", combine: "separate" } } }))""")
+    page = open_page(browser, app[0])
+    page.locator('.nav-item[data-view="setup"]').click()
+    expect(page.locator(".adding-up [aria-pressed=true]")).to_have_text("No")
+    page.close()
 
 
 def test_listening_age(page, app, browser):
@@ -457,14 +465,19 @@ def test_listening_age(page, app, browser):
     stage = page.locator(".age-stage")
     expect(stage).to_have_attribute("data-act", "intro")
     page.get_by_role("button", name="Calculate").click()
-    expect(page.get_by_role("button", name="Skip")).to_be_focused()
-    for act in ("count", "search", "era", "age", "done"):
-        page.locator(f'.age-stage[data-act="{act}"]').wait_for(timeout=8000)
-        page.shot(f"08-age-{act}")
+    expect(stage).to_have_attribute("data-act", "playing")
+    page.locator('.age-stage[data-act="done"]').wait_for(timeout=4000)
     age = stage.locator(".age-value").inner_text()
     assert 20 <= int(age) <= 90
+    expect(stage.locator(".age-why")).to_have_text(re.compile(
+        rf"^You play music from \d{{4}}–\d{{4}} the most\. If you were 18 back then, you'd be {age} now\.$"))
     expect(stage.locator(".age-from")).to_contain_text("iTunes, Last.fm, ListenBrainz, and Spotify")
     expect(stage.locator("[aria-live]")).to_have_text(re.compile(f"^Your listening age is {age}\\."))
+    expect(stage.locator(".age-steps")).to_be_hidden()  # folded until asked for
+    page.shot("08-age")
+    page.get_by_text("How it's calculated").click()
+    expect(stage.locator(".age-steps")).to_be_visible()
+    page.shot("08-age-how")
     assert not page.problems, page.problems
 
     page = open_page(browser, app[0])  # as after closing TunesBack: nothing but what it saved
@@ -477,9 +490,8 @@ def test_listening_age(page, app, browser):
     expect(page.get_by_role("button", name="Calculate")).to_have_count(0)
 
     page.get_by_role("button", name="Replay").click()
-    page.locator('.age-stage[data-act="search"]').wait_for(timeout=8000)
-    page.get_by_role("button", name="Skip").click()
-    expect(stage).to_have_attribute("data-act", "done")
+    expect(stage).to_have_attribute("data-act", "playing")
+    page.locator('.age-stage[data-act="done"]').wait_for(timeout=4000)
     expect(stage.locator(".age-value")).to_have_text(age)
     assert not page.problems, page.problems
     page.close()
