@@ -11,9 +11,13 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 - **Plex:** sign in on Plex's own page and choose your server. TunesBack reads the music you played from it, in Plexamp or any other Plex app, with the time of each play. It has to be a server you own, and only your own plays are read.
 - **Others:** connect any app that keeps your songs and plays in a file. TunesBack finds Strawberry, Clementine, Rhythmbox, Kodi, MusicBee, MediaMonkey, Navidrome and Jellyfin by itself. For an app it doesn't know, choose its database or an exported `.xml`, `.json` or `.csv`: it works out what's in it and shows you a few songs to check first. It reads a copy and never touches the app's own file. This replaces every "Coming Soon" tile.
 - **Rockbox:** set-up shows you to plug the player in, and moves on by itself when it's there.
+- **Choose which sources a recap uses:** any mix of them, on the Library page or from the calendar button at the top, which now changes the period and the sources without leaving the page you're on.
+- **TunesBack tells you when a source doesn't have the period you chose**, for example when your iTunes exports stop in October. A timeline shows what each source has, and one click switches to the dates they share. Until now the recap quietly used whatever readings were closest.
 
 ### Changed
 
+- **The Library page is new:** one timeline of your sources with the recap to make from them. Reading, syncing and removing them is on the Services page.
+- An iTunes or foobar2000 library whose readings are mostly from outside the period is left out of a recap of several sources, instead of counting plays from another time.
 - **The [privacy policy](https://github.com/mooseses/TunesBack/blob/main/PRIVACY.md) now covers Plex:** what's sent to plex.tv and to your server, that the sign-in stays on this computer, and how to end it. Nothing changes if you don't connect Plex.
 - The welcome screen has its first headline back.
 

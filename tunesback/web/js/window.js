@@ -132,7 +132,7 @@ window.addEventListener("mouseup", () => { pending = null; });
 // window from the top edge; the empty parts of the top bar drag it too, like a
 // toolbar would.
 const topbar = document.querySelector(".topbar");
-const INTERACTIVE = "button, a, input, select, textarea, .segmented, .period-chip, [role=button]";
+const INTERACTIVE = "button, a, input, select, textarea, .segmented, .popover, [role=button]";
 topbar.addEventListener("mousedown", (event) => {
   if (!info || info.platform !== "macos" || !info.custom_title_bar) return;
   if (event.button !== 0 || event.target.closest(INTERACTIVE)) return;

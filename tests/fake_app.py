@@ -166,6 +166,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m tests.fake_app", description=__doc__.splitlines()[0])
     parser.add_argument("--home", type=Path, help="keep TunesBack's settings and library here (default: a new temporary folder)")
     parser.add_argument("--nas", action="store_true", help="put the iTunes library's songs on a NAS that isn't connected")
+    parser.add_argument("--exports", help="skip set-up: a library made of this folder of iTunes exports")
     parser.add_argument("--window", action="store_true", help="open the desktop window instead of a browser tab")
     parser.add_argument("--port", type=int, default=0, help="in the browser: port to listen on")
     parser.add_argument("--no-open", action="store_true", help="in the browser: don't open a tab")
@@ -190,6 +191,14 @@ def main() -> None:
     listenbrainz.API = listenbrainz_service.url
     plex.PLEX_TV, plex.SIGN_IN_PAGE = fake_plex.tv.url, fake_plex.tv.url + "auth#?"
     os.environ["TUNESBACK_LASTFM_API_KEY"] = LASTFM_KEY
+
+    if args.exports:
+        from tunesback.app.api import Api
+        from tunesback.app.settings import Settings
+
+        api = Api(Settings())
+        api.call("add_library", {"path": args.exports})
+        api.store.close()
 
     info = {
         "home": str(home), "library": str(data["library"]), "spotify": str(data["spotify_path"]), "user": USER,

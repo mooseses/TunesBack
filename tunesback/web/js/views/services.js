@@ -10,7 +10,7 @@ import { confirmAction, h, icon, number, relativeTime, shortDate, toast } from "
 import { undatedNote } from "./onboarding.js";
 import { isReadable, loadLibrary, refresh, removeLibrary, sourceLabel } from "./setup.js";
 
-const NAMES = { lastfm: "Last.fm", listenbrainz: "ListenBrainz", spotify: "Spotify", plex: "Plex" };
+export const NAMES = { lastfm: "Last.fm", listenbrainz: "ListenBrainz", spotify: "Spotify", plex: "Plex" };
 const PROFILES = {
   lastfm: (user) => `https://www.last.fm/user/${encodeURIComponent(user)}`,
   listenbrainz: (user) => `https://listenbrainz.org/user/${encodeURIComponent(user)}/`,
@@ -213,15 +213,7 @@ function downloadCard(source) {
       h("span.status-pill.ok", h("span.dot"), "Imported"),
       h("div.service-actions",
         state.info.desktop && h("button.btn", {
-          onclick: async () => {
-            const picked = await call("pick_file", { kind: "spotify" });
-            if (!picked.path) return;
-            const result = await call("import_history", { kind: "spotify", path: picked.path });
-            if (result.error) return toast(result.error, { error: true });
-            toast(result.new ? `Added ${number(result.new)} new listens` : "That download has nothing new");
-            await loadLibrary();
-            renderApp();
-          },
+          onclick: () => addSpotifyDownload().then(() => renderApp()),
         }, icon("download"), "Add newer download"),
         h("button.btn.btn-ghost", { onclick: () => remove(source) }, "Remove"))),
     h("div.service-stats",
@@ -229,6 +221,16 @@ function downloadCard(source) {
       stat("From", date(source.first_play)),
       stat("To", date(source.last_play)),
       stat("Kind", "Download")));
+}
+
+/** Choose a newer Spotify download, and add what's new in it. */
+export async function addSpotifyDownload() {
+  const picked = await call("pick_file", { kind: "spotify" });
+  if (!picked.path) return;
+  const result = await call("import_history", { kind: "spotify", path: picked.path });
+  if (result.error) return toast(result.error, { error: true });
+  toast(result.new ? `Added ${number(result.new)} new listens` : "That download has nothing new");
+  await loadLibrary();
 }
 
 async function remove(source) {

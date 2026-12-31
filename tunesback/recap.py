@@ -62,8 +62,33 @@ def _pick_readings(readings: list[dict], start: Optional[datetime], end: Optiona
     return min(earlier, key=near(start))[1], end_reading
 
 
+# How far from a period's ends a source may start or stop and still have the whole period (less for a short one).
+NEAR = timedelta(days=14)
+
 # How far off the date on a player's files can be: some systems read its clock in another time zone.
 _FILE_DATE_MARGIN = timedelta(hours=14)
+
+
+def _mostly_within(first: dict, last: dict, start: datetime, end: datetime) -> bool:
+    """Whether the time between two readings is mostly in a period. Nothing says when, between them,
+    something was played, so their difference only stands for a period they mostly share."""
+    since, until = datetime.fromisoformat(first["date"]), datetime.fromisoformat(last["date"])
+    return min(until, end) - max(since, start) >= (until - since) / 2
+
+
+def _readings_before_the_logs(store: LibraryStore, source: dict, start: Optional[datetime],
+                              end: Optional[datetime]) -> Optional[tuple[Optional[dict], dict]]:
+    """The readings that say what a player's database counted in the period before its logs began:
+    (start reading or None, end reading), or None when they don't say."""
+    if not (source["mode"] in BOTH_MODES and source.get("play_count") and source.get("reading_count")):
+        return None
+    if start is not None and start.timestamp() >= source["first_play"]:
+        return None
+    began = datetime.fromtimestamp(source["first_play"], timezone.utc).replace(tzinfo=None)  # as readings are dated
+    first, last = _pick_readings(_readings_for(store, source["id"]), start, began if end is None else min(end, began))
+    if last is None or first is not None and not _mostly_within(first, last, start, min(began, end or began)):
+        return None
+    return first, last
 
 
 def _before_the_logs(store: LibraryStore, source: dict, start: Optional[datetime],
@@ -74,19 +99,10 @@ def _before_the_logs(store: LibraryStore, source: dict, start: Optional[datetime
     The database goes on counting once logging is on, so the logged listens a reading already
     includes are taken off its counts.
     """
-    if start is not None and start.timestamp() >= source["first_play"]:
+    readings = _readings_before_the_logs(store, source, start, end)
+    if readings is None:
         return None
-    began = datetime.fromtimestamp(source["first_play"], timezone.utc).replace(tzinfo=None)  # as readings are dated
-    first, last = _pick_readings(_readings_for(store, source["id"]), start, began if end is None else min(end, began))
-    if last is None:
-        return None
-    if first is not None:
-        # Nothing says when, between the two readings, something was played: that time has to be mostly
-        # in the period. (The logs have the period's listens; these counts only add to them.)
-        since, until = datetime.fromisoformat(first["date"]), datetime.fromisoformat(last["date"])
-        shared = min(until, began, end or began) - max(since, start)
-        if shared < (until - since) / 2:
-            return None
+    first, last = readings
     counted = period_activity(store.load(last["id"]), store.load(first["id"]) if first else None)
 
     # Logged by the time the player wrote these counts (and not after TunesBack read them).
@@ -104,6 +120,60 @@ def _before_the_logs(store: LibraryStore, source: dict, start: Optional[datetime
     return activity, first, last
 
 
+def coverage(store: LibraryStore, source: dict, start: Optional[datetime], end: Optional[datetime],
+             now: Optional[datetime] = None) -> dict:
+    """How much of [start, end) a source has: {"state", "start", "end"}.
+
+    `state` is "full", "part" (it starts later or ends earlier), "wide" (its readings lie well outside
+    the period, so it counts more than that) or "none". `start` and `end` are the dates it does have, or
+    for a library the readings a recap uses; with "none", everything it has. `start` is None when a
+    library counts from its very beginning.
+    """
+    now = now or datetime.now()
+    until = min(end, now) if end else now
+    slack = NEAR if start is None else min(NEAR, max(timedelta(days=2), (until - start) / 20))
+
+    def result(state: str, first: Optional[datetime], last: Optional[datetime]) -> dict:
+        return {"state": state, "start": first and first.isoformat(timespec="seconds"),
+                "end": last and last.isoformat(timespec="seconds")}
+
+    if is_counter(source):
+        readings = _readings_for(store, source["id"])
+        dates = [datetime.fromisoformat(r["date"]) for r in readings]
+        first, last = _readings_in(readings, start, end, until)
+        if last is None:
+            return result("none", min(dates, default=None), max(dates, default=None))
+        since = datetime.fromisoformat(first["date"]) if first else None
+        to = datetime.fromisoformat(last["date"])
+        if since and since > start + slack or to < until - slack:
+            return result("part", since, to)
+        return result("wide" if since and since < start - slack or to > until + slack else "full", since, to)
+
+    if not source.get("play_count"):
+        return result("none", None, None)
+    since, to = datetime.fromtimestamp(source["first_play"]), datetime.fromtimestamp(source["last_play"])
+    if source["mode"] == "device":  # what was played since is still on it
+        read_at = (source["options"].get("player") or {}).get("read_at")
+        to = max(to, datetime.fromisoformat(read_at)) if read_at else to
+    elif source["mode"] != "export":  # kept up to date by itself
+        to = max(to, now)
+    counted = _readings_before_the_logs(store, source, start, end)
+    if counted:
+        since = datetime.fromisoformat(counted[0]["date"]) if counted[0] else since
+    elif since >= until or start and to <= start:
+        return result("none", since, to)
+    return result("part" if start and since > start + slack or to < until - slack else "full", since, to)
+
+
+def _readings_in(readings: list[dict], start: Optional[datetime], end: Optional[datetime],
+                 until: datetime) -> tuple[Optional[dict], Optional[dict]]:
+    """The readings to recap a period from, or (None, None) when they say nothing about it."""
+    first, last = _pick_readings(readings, start, end)
+    if first and not _mostly_within(first, last, start, until):
+        return None, None
+    return first, last
+
+
 def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[datetime], end: Optional[datetime],
                 combine: str = "same", stage=lambda text: None) -> Report:
     """A report for [start, end) from the given sources. `start` None means all time.
@@ -113,13 +183,14 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
     """
     counter = [s for s in sources if is_counter(s)]
     plays = [s for s in sources if not is_counter(s)]
+    now = datetime.now()
     activities, described = [], []
     listens_by_source = []
     estimated = False
 
     for source in counter:
         stage(f"Reading {source_name(source)}…")
-        first, last = _pick_readings(_readings_for(store, source["id"]), start, end)
+        first, last = _readings_in(_readings_for(store, source["id"]), start, end, min(end, now) if end else now)
         if last is None:
             described.append({"id": source["id"], "name": source_name(source), "kind": source["kind"], "covers": None})
             continue
@@ -143,10 +214,9 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
             history_start = row["first"] if history_start is None else min(history_start, row["first"])
         start_ts = int(start.timestamp()) if start else None
         end_ts = int(end.timestamp()) if end else None
-        players = {s["id"] for s in plays if s["mode"] in BOTH_MODES and s["play_count"] and s["reading_count"]}
         if start:  # what a player had counted by then isn't new, though no log says when it was played
             for source in plays:
-                earlier = _before_the_logs(store, source, None, start) if source["id"] in players else None
+                earlier = _before_the_logs(store, source, None, start)
                 for item in earlier[0] if earlier else []:
                     first_song[song_key(item.track.name, item.track.artist)] = 0
                     first_artist[main_artist_key(item.track.artist)] = 0
@@ -157,7 +227,7 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
             listens_by_source.append(listens)
             covers = {"start": datetime.fromtimestamp(rows[0]["played_at"]).isoformat(timespec="seconds"),
                       "end": datetime.fromtimestamp(rows[-1]["played_at"]).isoformat(timespec="seconds")} if rows else None
-            before = _before_the_logs(store, source, start, end) if source["id"] in players else None
+            before = _before_the_logs(store, source, start, end)
             if before:
                 counted, first, last = before
                 activity = merge([counted, activity], "separate")
@@ -178,7 +248,8 @@ def build_recap(store: LibraryStore, sources: Sequence[dict], start: Optional[da
     report = report_from_activity(merged, start, end_date,
                                   timeline(listens, start, end, first_artist, history_start) if listens else None,
                                   estimated)
-    report.sources = described
+    by_id = {s["id"]: s for s in sources}
+    report.sources = [{**d, "coverage": coverage(store, by_id[d["id"]], start, end, now)} for d in described]
     return report
 
 

@@ -105,6 +105,12 @@ export function shortDate(iso) {
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/** "Mar 3 – Dec 30, 2026", from two ISO dates. */
+export function dateRange(start, end) {
+  const day = (text) => new Date(`${text.slice(0, 10)}T00:00:00Z`);
+  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).formatRange(day(start), day(end));
+}
+
 export function fileSize(bytes) {
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
@@ -140,6 +146,32 @@ export function showMessage(title, message) {
     h("div.dialog-foot", h("button.btn.btn-primary", { onclick: () => dialog.close() }, "OK")),
   );
   dialog.showModal();
+}
+
+let openedPopover = null; // only one is open at a time
+
+/** Open a panel under its button. A click elsewhere, Escape or closePopover() closes it. */
+export function openPopover(button, panel, { onClose } = {}) {
+  closePopover();
+  panel.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  const outside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) closePopover(); };
+  const escape = (e) => { if (e.key === "Escape") { closePopover(); button.focus(); } };
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", escape, true);
+  openedPopover = () => {
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", escape, true);
+    onClose?.();
+  };
+}
+
+export function closePopover() {
+  const close = openedPopover;
+  openedPopover = null;
+  close?.();
 }
 
 /** An in-app yes/no question; resolves to true when confirmed. */

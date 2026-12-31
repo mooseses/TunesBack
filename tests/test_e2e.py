@@ -22,6 +22,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from .conftest import track, write_library  # noqa: E402
 from .fake_app import END, START, USER  # noqa: E402
 from .fakes import listening  # noqa: E402
 
@@ -411,6 +412,115 @@ def test_wrapped_shows_the_recap_you_just_made(page):
     assert not page.problems, page.problems
 
 
+def choose_dates(page, start: str, end: str) -> None:
+    """In the recap's form (on the Library page, or behind the calendar button)."""
+    page.locator(".recap-form").get_by_role("button", name="Custom").click()
+    page.locator("#date-start").fill(start)
+    page.locator("#date-end").fill(end)
+
+
+def source_in_form(page, name: str):
+    return page.locator(".recap-form .source-row", has_text=name)
+
+
+def test_choose_the_sources_of_a_recap(page, app):
+    """On the Library page: any mix of them, and a word about the ones that don't have the period."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    choose_dates(page, "2025-01-01", "2025-12-31")
+    expect(page.locator(".recap-form .source-row input:checked")).to_have_count(4)
+    alert = page.locator(".recap-alert")
+    expect(alert).to_contain_text("iTunes library has a single reading")
+    expect(alert).to_contain_text("Spotify has nothing from this period")
+    expect(source_in_form(page, "Spotify")).to_have_class(re.compile("gap"))
+    expect(source_in_form(page, "Last.fm")).not_to_have_class(re.compile("gap"))
+    page.wait_for_timeout(400)  # the timeline slides
+    page.shot("07-library")
+
+    # Leaving them out settles it. The last one ticked has to stay.
+    source_in_form(page, "Spotify").click()
+    source_in_form(page, "iTunes").click()
+    expect(alert).to_have_text(re.compile(r"^ListenBrainz only has Jun 1 – Dec 31, 2025 of this period\.The rest comes from Last\.fm\."))
+    source_in_form(page, "ListenBrainz").click()
+    expect(alert).to_have_count(0)
+    expect(source_in_form(page, "Last.fm").locator("input")).to_be_disabled()
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    chip = page.locator("#period-chip")
+    expect(chip).to_have_text("Jan 1, 2025 → Dec 31, 2025")
+    expect(chip.locator(".brand-icon")).to_have_count(1)
+    expect(chip.locator(".period-gap")).to_have_count(0)
+    plays = page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I)))
+    assert count(plays.locator(".value").inner_text()) == plays_in(listening(info_count(app), START, END), 2025)
+    assert not page.problems, page.problems
+
+
+def test_change_the_recap_from_the_calendar_button(page, app):
+    """The same choices without leaving the page you're on."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="charts"]').click()
+    chip, panel = page.locator("#period-chip"), page.locator(".period-panel")
+    chip.click()
+    expect(panel).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+
+    chip.click()
+    source_in_form(page, "Spotify").click()
+    choose_dates(page, "2024-01-01", "2024-12-31")
+    alert = panel.locator(".recap-alert")
+    expect(alert).to_contain_text("Last.fm only has Mar 1 – Dec 31, 2024 of this period")
+    page.wait_for_timeout(400)  # the timeline slides
+    page.shot("07-calendar-button")
+    panel.get_by_role("button", name="Update recap").click()
+    expect(panel).to_be_hidden()
+    expect(chip).to_have_text("Jan 1, 2024 → Dec 31, 2024")
+    expect(chip.locator(".brand-icon")).to_have_count(2)
+    expect(chip.locator(".period-gap")).to_be_visible()
+    expect(page.locator("#view-title")).to_have_text("Top charts")
+
+    # One click to the dates every source has.
+    chip.click()
+    alert.get_by_role("button", name="Use Mar 1 – Dec 31, 2024").click()
+    expect(alert).to_have_count(0)
+    expect(page.locator("#date-start")).to_have_value("2024-03-01")
+    panel.get_by_role("button", name="Update recap").click()
+    expect(chip).to_have_text("Mar 1, 2024 → Dec 31, 2024")
+    expect(chip.locator(".period-gap")).to_have_count(0)
+    assert not page.problems, page.problems
+
+
+def test_a_recap_of_one_library(page):
+    """Dates it has no readings for can't be recapped; its readings can always be."""
+    expect = sync_api.expect
+    page.locator('.nav-item[data-view="setup"]').click()
+    form = page.locator(".recap-form")
+    form.get_by_role("button", name="Last year").click()
+    source_in_form(page, "iTunes").click()
+    for name in ("Last.fm", "Spotify"):
+        source_in_form(page, name).click()
+    expect(page.locator(".recap-alert")).to_contain_text("iTunes library has a single reading")
+    go = page.get_by_role("button", name="Generate recap")
+    expect(go).to_be_disabled()
+    form.get_by_role("button", name="Two readings").click()
+    expect(page.locator(".recap-alert")).to_have_count(0)
+    expect(page.locator("#select-start option")).to_have_text(["The beginning"])
+    expect(page.locator("#select-end option")).to_have_count(1)
+    go.click()
+    page.locator(".widgets .kpi").first.wait_for()
+    expect(page.locator("#period-chip")).to_contain_text("All time up to")
+
+    # Everything back in, for the tests that follow.
+    page.locator('.nav-item[data-view="setup"]').click()
+    for name in ("Last.fm", "ListenBrainz", "Spotify"):
+        source_in_form(page, name).click()
+    expect(page.locator(".recap-form .source-row input:checked")).to_have_count(4)
+    form.get_by_role("button", name="All time").click()
+    page.get_by_role("button", name="Generate recap").click()
+    page.locator(".widgets .kpi").first.wait_for()
+    assert not page.problems, page.problems
+
+
 def expect_visible(page, title: str) -> None:
     sync_api.expect(page.locator(".widgets .card-title, .widgets .label, .widgets h3", has_text=title).first).to_be_visible()
 
@@ -451,7 +561,7 @@ def test_add_foobar2000_and_a_rockbox_player(page, app):
     page.locator('.nav-item[data-view="setup"]').click()
     rows = page.locator(".source-row")
     expect(rows.filter(has_text="Rockbox")).to_contain_text(f"{info['plays']['rockbox']} listens")
-    expect(rows.filter(has_text="foobar2000")).to_contain_text("1 reading")
+    expect(rows.filter(has_text="foobar2000")).to_contain_text("Only up to Mar 1, 2023")  # its export is that old
     page.wait_for_load_state("networkidle")
     expect(rows.filter(has_text="Rockbox")).to_be_visible()
     page.shot("10-library")
@@ -638,6 +748,34 @@ def test_connect_apps_that_have_no_tile(page, app):
     expect(page.locator(".source-row", has_text="Navidrome · Me")).to_contain_text("40 listens")
     page.shot("23-others-library")
     assert not page.problems, page.problems
+
+
+def test_a_library_read_many_times(browser, tmp_path):
+    """Exports of a few months, and a year they aren't from: said beforehand, with a way out."""
+    expect = sync_api.expect
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    for month in range(1, 7):
+        write_library(exports / f"{month}.xml", [track(1, "Airbag", plays=10 * month)], datetime(2024, month, 15))
+    home = tmp_path / "home"
+    home.mkdir()
+    with running(home, "--exports", str(exports)) as (url, _):
+        page = open_page(browser, url)
+        expect(page.locator("#period-chip")).to_have_text("Jan 15, 2024 → Jun 15, 2024")
+        page.locator('.nav-item[data-view="setup"]').click()
+        page.locator("#select-start").select_option(index=2)
+        page.locator("#select-end").select_option(index=3)
+        expect(page.locator(".source-row")).to_contain_text("6 readings · Feb 15 – Apr 15, 2024")
+        page.locator(".recap-form").get_by_role("button", name="Last year").click()
+        expect(page.locator(".recap-alert")).to_contain_text("has nothing from this period. Its readings are from Jan 15 – Jun 15, 2024.")
+        expect(page.get_by_role("button", name="Generate recap")).to_be_disabled()
+        page.get_by_role("button", name="Use Jan 15 – Jun 15, 2024").click()
+        expect(page.locator(".recap-alert")).to_have_count(0)
+        expect(page.locator(".source-row")).to_contain_text("6 readings · Jan 15 – Jun 15, 2024")
+        page.get_by_role("button", name="Generate recap").click()
+        expect(page.locator(".kpi", has_text="New plays").locator(".value")).to_have_text("50")
+        assert not page.problems, page.problems
+        page.context.close()
 
 
 def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):

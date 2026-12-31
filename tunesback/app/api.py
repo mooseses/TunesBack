@@ -32,7 +32,7 @@ from ..cards.themes import THEMES
 from ..library import LibraryStore, ReadingResult, play_key
 from ..cards import canvas as card_canvas
 from ..cards.selftest import sample_data
-from ..recap import NAMES, build_recap, is_counter, server_name, source_name
+from ..recap import NAMES, build_recap, coverage, is_counter, server_name, source_name
 from ..sources import foobar2000, http, itunes_xml, lastfm, others, plex, rockbox, spotify
 from ..sources.catalog import CATALOG
 from ..sources.lastfm import LastFm
@@ -103,7 +103,7 @@ class Api:
         "add_account", "plex_sign_in", "plex_servers", "connect_plex", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
         "window_set_controls_visible", "window_sidebar", "window_toggle_sidebar", "window_theme_changed", "reset_all", "check_updates",
-        "analyze", "artwork", "card_options", "cards", "save_cards", "restart",
+        "coverage", "analyze", "artwork", "card_options", "cards", "save_cards", "restart",
         "window_info", "window_minimize", "window_toggle_maximize", "window_close",
         "window_start_move", "window_start_resize",
     })
@@ -724,6 +724,11 @@ class Api:
             raise Cancelled
         self._set_stage("analysis", text)
 
+    def coverage(self, period: Optional[dict] = None) -> dict:
+        """How much of a date range each source has, by source id (see recap.coverage)."""
+        start, end = self._dates(period)
+        return {"sources": {str(s["id"]): coverage(self.store, s, start, end) for s in self.store.sources()}}
+
     def analyze(self, end: Optional[int] = None, start: Optional[int] = None, sources: Optional[list] = None,
                 period: Optional[dict] = None, combine: str = "same") -> dict:
         """Build a recap: between two readings (`start`, `end` reading ids), or for a date
@@ -768,12 +773,9 @@ class Api:
                            "covers": {"start": start_info["date"] if start_info else None, "end": end_info["date"]}}]
         return report
 
-    def _range_report(self, source_ids: Optional[list], period: Optional[dict], combine: str) -> Report:
-        everything = self.store.sources()
-        wanted = {int(i) for i in source_ids} if source_ids else {s["id"] for s in everything}
-        chosen = [s for s in everything if s["id"] in wanted]
-        if not chosen:
-            raise UserError("Pick a source first.")
+    @staticmethod
+    def _dates(period: Optional[dict]) -> tuple[Optional[datetime], Optional[datetime]]:
+        """A period from the page ({"start", "end"} as YYYY-MM-DD, both days included) as [start, end)."""
         period = period or {}
         try:
             start = datetime.strptime(period["start"], "%Y-%m-%d") if period.get("start") else None
@@ -782,6 +784,15 @@ class Api:
             raise UserError("Those dates don't look right.") from e
         if start and end and start >= end:
             raise UserError("The start of the period is after its end.")
+        return start and max(start, datetime(1971, 1, 1)), end  # Windows can't count from before 1970
+
+    def _range_report(self, source_ids: Optional[list], period: Optional[dict], combine: str) -> Report:
+        everything = self.store.sources()
+        wanted = {int(i) for i in source_ids} if source_ids else {s["id"] for s in everything}
+        chosen = [s for s in everything if s["id"] in wanted]
+        if not chosen:
+            raise UserError("Pick a source first.")
+        start, end = self._dates(period)
         report = build_recap(self.store, chosen, start, end, "separate" if combine == "separate" else "same", self._stage)
         if not report.total_plays and not report.total_skips:
             raise UserError("There are no plays in that period. Try a longer one, or another source.")

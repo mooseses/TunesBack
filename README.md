@@ -62,7 +62,8 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
   **Customize** lets you drag them around, make them Medium, Wide or Large, remove them and add others.
 - **Top charts:** songs, albums, artists, genres, release years, new finds and skipped songs, 10 to 100 rows,
   with album art.
-- **Any period:** this year, last year, the last 12 months, all time or your own dates.
+- **Any period, from any of your sources:** this year, last year, the last 12 months, all time or your own dates.
+  The calendar button at the top of each page changes both.
 - **When you listen** (for sources that log every listen): by hour and weekday, month by month with your top
   artist, your longest streak, busiest day and the artists you discovered.
 - **Hours, minutes or days, by plays or by time:** the **View** button at the top right switches both.
@@ -171,11 +172,22 @@ adds another.
 
 ## How the numbers are worked out
 
+### Choosing sources and a period
+
+The **Library** page and the calendar button show what each source has on one timeline, with the period you chose
+over it. Tick the sources the recap should use; ones you connect later are included until you untick them.
+
+Not every source has every period. An account or a player's log has each listen from the day it began. An iTunes or
+foobar2000 library only has its readings, and a Spotify download ends when you asked for it. When a source you ticked
+doesn't have the whole period, TunesBack says so before you make the recap, shows the gap, and offers the dates your
+sources do have. A library is counted between its two readings closest to the period's ends. When they say
+nothing about the period (most of the time between them lies outside it), the recap leaves the library out. A dot on
+the calendar button means the recap you're looking at has such a gap.
+
 ### Combining sources
 
-On the **Library** page, the recap uses one source or all of them. With several, you say whether they record
-the **same** listening (iTunes scrobbling to Last.fm: each song counts once, from the source with more plays)
-or **separate** listening (your phone and your computer: plays add up).
+With several sources, you say whether they record the **same** listening (iTunes scrobbling to Last.fm: each song
+counts once, from the source with more plays) or **separate** listening (your phone and your computer: plays add up).
 
 Songs are matched across sources by title and main artist, ignoring case, accents and the way services spell
 the rest differently: curly or straight quotes, an "[Explicit]" tag, featured artists in the title or the artist
