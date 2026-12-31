@@ -178,7 +178,7 @@ export function privacyPolicy() {
     section("We don't collect anything",
       "Not your library, not your listening history, not how you use the app, not crash reports. Nothing reaches us, because there's nothing for it to reach."),
     section("Online features: you're in charge",
-      "TunesBack uses the network only for a feature that needs to:",
+      "TunesBack uses the network only for features that need it:",
       h("ul",
         h("li", h("b", "Last.fm"), ": to read your scrobbles with the user name (and API key) you give it, and to fetch album covers."),
         h("li", h("b", "ListenBrainz"), ": to read your listens, with album covers from the Cover Art Archive."),
@@ -199,7 +199,7 @@ export function privacyPolicy() {
       "Wrapped cards are saved only where you save them. Once you post them, what happens next is up to you and the place you post them."),
     section("Take it all back",
       "Remove a source on the Services or Library page and TunesBack deletes what it imported from it, and how it signed in, "
-      + "also to a network drive that nothing else of yours is on. (Plex keeps its side of a sign-in until you remove TunesBack under Settings → Authorized Devices there.) To erase everything, quit TunesBack and delete its folders "
+      + "including to a network drive that no other source uses. (Plex keeps its side of a sign-in until you remove TunesBack under Settings → Authorized Devices there.) To erase everything, quit TunesBack and delete its folders "
       + "(the Dev space lists where they are)."),
     section("If this ever changes",
       "Any change to this policy will be announced in the release notes before it ships. Questions? Ask on ",
