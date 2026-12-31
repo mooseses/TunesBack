@@ -1,7 +1,14 @@
+import base64
 import http.client
+import struct
 import urllib.parse
 from datetime import datetime
+from io import BytesIO
 
+import mutagen
+import pytest
+from mutagen.flac import Picture
+from mutagen.ogg import OggPage
 from PIL import Image
 
 from tunesback.app.api import Api
@@ -54,6 +61,66 @@ def test_folder_cover_is_used_when_tags_are_unreadable(tmp_path):
     assert image is not None and image.size == (300, 300)
     thumb = ThumbnailCache(size=64).get(uri)
     assert thumb.startswith("data:image/jpeg;base64,")
+
+
+NO_TAGS = struct.pack("<2I", 0, 0)  # a Vorbis comment without a vendor or any fields
+OGG_HEADERS = {
+    "ogg": (b"\x01vorbis" + struct.pack("<IBI3iBB", 0, 2, 44100, 0, 128000, 0, 0xB8, 1),
+            b"\x03vorbis" + NO_TAGS + b"\x01"),
+    "opus": (b"OpusHead" + struct.pack("<BBHIhB", 1, 2, 312, 48000, 0, 0), b"OpusTags" + NO_TAGS),
+}
+
+
+def write_ogg(path, *pictures):
+    """A tiny Ogg Vorbis or Opus file that mutagen can read: its headers, with these cover values in its tags."""
+    pages = []
+    for i, packet in enumerate(OGG_HEADERS[path.suffix[1:]]):
+        page = OggPage()
+        page.packets, page.sequence, page.first, page.last = [packet], i, i == 0, i == 1
+        pages.append(page.write())
+    path.write_bytes(b"".join(pages))
+    audio = mutagen.File(path)
+    audio["metadata_block_picture"] = list(pictures)
+    audio.save()
+
+
+def picture_block(image: bytes) -> bytes:
+    picture = Picture()
+    picture.type, picture.mime, picture.data = 3, "image/png", image
+    return picture.write()
+
+
+def png(color) -> bytes:
+    buf = BytesIO()
+    Image.new("RGB", (300, 300), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("extension", ["ogg", "opus"])
+def test_cover_embedded_in_ogg_files(tmp_path, extension):
+    song, cover = tmp_path / f"track.{extension}", png("red")
+    write_ogg(song, base64.b64encode(picture_block(cover)).decode())
+    Image.new("RGB", (50, 50), "blue").save(tmp_path / "cover.jpg")
+    assert artwork._embedded_art(str(song)) == cover
+    assert load_artwork(song.as_uri()).size == (300, 300)  # before the folder's image, as for other formats
+
+
+@pytest.mark.parametrize("damaged", [
+    "",
+    "abcde",  # not a whole number of base64 groups
+    "été",
+    base64.b64encode(b"not a picture block").decode(),
+    base64.b64encode(picture_block(png("red"))[:-20]).decode(),  # cut off
+])
+def test_damaged_cover_in_an_ogg_file_is_no_cover(tmp_path, damaged):
+    song, cover = tmp_path / "track.ogg", png("red")
+    write_ogg(song, damaged)
+    assert artwork._embedded_art(str(song)) is None
+    Image.new("RGB", (50, 50), "blue").save(tmp_path / "cover.jpg")
+    assert load_artwork(song.as_uri()).size == (50, 50)
+
+    write_ogg(song, damaged, base64.b64encode(picture_block(cover)).decode())
+    assert artwork._embedded_art(str(song)) == cover  # the next one is still good
 
 
 def test_missing_artwork_is_none(tmp_path):

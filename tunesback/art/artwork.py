@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 import mutagen
+from mutagen.flac import Picture
+from mutagen.ogg import OggFileType
 from PIL import Image
 
 from ..model import LOCATION_SEPARATOR
@@ -41,6 +43,12 @@ def _embedded_art(path: str) -> Optional[bytes]:
     pictures = getattr(audio, "pictures", None)  # FLAC
     if pictures:
         return pictures[0].data
+    if tags and isinstance(audio, OggFileType):  # Ogg Vorbis / Opus: FLAC picture blocks, in base64
+        for value in tags.get("metadata_block_picture", []):
+            try:
+                return Picture(base64.b64decode(value)).data
+            except (ValueError, mutagen.MutagenError) as e:
+                log.debug("Damaged cover in %s: %s", path, e)
     return None
 
 
