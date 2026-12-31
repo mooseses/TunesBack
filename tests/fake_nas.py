@@ -38,7 +38,7 @@ class FakeNas:
         self.tried.append((username, password))
         if (username, password) != (self.user, self.password):
             raise LogonFailure()
-        self.connection = SimpleNamespace(transport=SimpleNamespace(connected=True))
+        self.connection = SimpleNamespace(transport=SimpleNamespace(connected=True, close=self.drop))
         connection_cache[f"{server}:{port}"] = self.connection
 
     def _file(self, path: str, options: dict) -> str:

@@ -130,9 +130,11 @@ export function connectLibraryDrive(drive, onConnected) {
   run();
 }
 
+let closed = false; // the reminder, until TunesBack starts again
+
 /** One line above the pages while a drive is missing, until it's connected or you close it. */
 export async function remindAboutDrives(onConnected) {
-  const [drive] = await missingDrives();
+  const [drive] = closed ? [] : await missingDrives();
   if (drive) remind(drive, onConnected);
   else document.getElementById("notice").hidden = true;
 }
@@ -152,7 +154,7 @@ function remind(drive, onConnected) {
       h("span", `Your songs are on ${name}, which isn't connected, so their album covers are missing.`),
       h("button.btn.btn-primary", { type: "button", disabled: view.busy, onclick: () => { asked = true; view.run(); } },
         view.busy ? "Connecting…" : drive.host ? "Connect" : "Check again"),
-      h("button.btn.btn-ghost.notice-close", { type: "button", "aria-label": "Close until TunesBack starts again", onclick: () => { notice.hidden = true; } }, icon("close")));
+      h("button.btn.btn-ghost.notice-close", { type: "button", "aria-label": "Close until TunesBack starts again", onclick: () => { closed = notice.hidden = true; } }, icon("close")));
     if (!asked || (view.busy && !dialog.open)) return;
     drawDialog(view, () => {
       if (dismissed) return;

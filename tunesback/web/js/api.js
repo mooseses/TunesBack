@@ -51,6 +51,11 @@ export function forgetMissingArtwork() {
   for (const [location, uri] of artCache) if (!uri) artCache.delete(location);
 }
 
+/** Ask again for all of them: removing a library can sign out of the drive they're on. */
+export function forgetArtwork() {
+  artCache.clear();
+}
+
 export function requestArtwork(location, tile) {
   if (!queue.has(location)) queue.set(location, new Set());
   queue.get(location).add(tile);

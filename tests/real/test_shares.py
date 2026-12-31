@@ -168,6 +168,9 @@ def test_covers_and_a_library(api, samba):
     assert source["mode"] == "folder"
     assert [r["total_plays"] for r in api.call("library", {})["readings"]] == [6]
     assert api.call("refresh_readings", {}) == {"new": 0, "listens": 0, "problems": []}
+    connection, = shares._computers["homenas"]._options["connection_cache"].values()
+    api.call("remove_library", {"source_id": source["id"]})
+    assert covers(api, samba) == [False] * 3 and not connection.transport.connected  # signed out
     assert everything(samba.folder) == before  # nothing there was changed
 
 

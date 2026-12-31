@@ -915,6 +915,17 @@ def test_a_library_that_isnt_where_it_was(browser, tmp_path):
         page.context.close()
 
 
+# Whether the card of the #1 song shows its cover (the first of fake_app's), or it doesn't.
+COVER_ON_CARD = """(there) => {
+    const card = document.querySelector('img[alt="#1 song card"]');
+    if (!card?.naturalWidth || card.closest(".loading, .updating")) return false;
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    canvas.drawImage(card, card.naturalWidth / 2, card.naturalHeight * 0.4, 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
+    return there === (Math.abs(r - 204) + Math.abs(g - 128) + Math.abs(b - 51) < 60);
+}"""
+
+
 def test_the_flatpak_signs_in_to_a_nas_itself(browser, tmp_path):
     expect = sync_api.expect
     with running(tmp_path, "--nas-flatpak") as (url, info):
@@ -952,6 +963,38 @@ def test_the_flatpak_signs_in_to_a_nas_itself(browser, tmp_path):
         page.locator('.nav-item[data-view="overview"]').click()
         expect(page.locator(".art.loaded").first).to_be_visible()
         page.shot("nas-flatpak-5-covers")
+        page.locator('.nav-item[data-view="wrapped"]').click()
+        page.wait_for_function(COVER_ON_CARD, arg=True)
+
+        # Removing the library signs out. Added again without connecting, no page has covers and the reminder says why.
+        page.locator('.nav-item[data-view="services"]').click()
+        page.get_by_role("button", name="Remove").click()
+        page.locator("dialog[open]").get_by_role("button", name="Remove").click()
+        page.get_by_role("button", name="Get started").click()
+        page.get_by_role("button", name="Continue").click()
+        page.locator(".oobe-option", has_text="On a network drive").click()
+        page.locator("#oobe-root").fill(str(Path(info["home"]) / "NAS" / "My Music" / "Exports"))
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Use this library").click()
+        page.locator(".oobe-heading", has_text="Got it!").wait_for()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Skip for now").click()
+        expect(page.locator(".oobe-heading")).to_have_text("Your songs are on HomeNAS")
+        page.get_by_role("button", name="Skip for now").click()
+        page.get_by_role("button", name="See my stats").click()
+        expect(notice).to_be_visible()
+        expect(notice).to_contain_text("Your songs are on HomeNAS, which isn't connected")
+        expect(page.locator(".art").first).to_be_visible()
+        expect(page.locator(".art.loaded")).to_have_count(0)
+        page.shot("nas-flatpak-6-signed-out")
+        page.locator('.nav-item[data-view="wrapped"]').click()
+        page.wait_for_function(COVER_ON_CARD, arg=False)
+        notice.get_by_role("button", name="Connect").click()
+        dialog.get_by_label("User name on HomeNAS").fill(USER)
+        dialog.get_by_label("Password on HomeNAS").fill("secret")
+        dialog.get_by_role("button", name="Sign in").click()
+        page.wait_for_function(COVER_ON_CARD, arg=True)
+        page.shot("nas-flatpak-7-cards")
 
         # From the reminder, after starting over: that signs out.
         locked.unlink()
@@ -1043,6 +1086,9 @@ def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
         setup.get_by_role("button", name="Connect").click()
         setup.get_by_role("button", name="Continue").click()
         expect(setup.locator(".oobe-title")).to_have_text("You're all set")
-        setup.get_by_role("button", name="See my stats").click()
+        with page.expect_response("**/api/analyze"):
+            setup.get_by_role("button", name="See my stats").click()
         expect(setup).to_be_hidden()
+        page.wait_for_timeout(500)
+        expect(notice).to_be_hidden()
         assert not page.problems, page.problems

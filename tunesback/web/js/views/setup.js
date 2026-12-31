@@ -1,7 +1,7 @@
 // Library: what each source has, and the recap to make from them. Reading, syncing and removing
 // them one by one is on the Services page.
 
-import { call } from "../api.js";
+import { call, forgetArtwork } from "../api.js";
 import { navigate, render as renderApp, state } from "../app.js";
 import { confirmAction, h, icon, number, shortDate, toast } from "../util.js";
 import { recapForm, sourcesChanged } from "./period.js";
@@ -102,6 +102,7 @@ export async function removeLibrary(s) {
   if (!ok) return;
   const r = await call("remove_library", { source_id: s.id });
   if (r.error) return toast(r.error, { error: true });
+  forgetArtwork();
   state.sources = r.sources; state.readings = r.readings;
   await sourcesChanged();
   if (!state.sources.length) state.openSetup({ start: "welcome" }); else renderApp();

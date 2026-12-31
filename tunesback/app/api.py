@@ -489,7 +489,7 @@ class Api:
                 "remembered": remembered}
 
     def _look_for_covers_again(self) -> None:
-        """Forget which songs had no cover, and draw the cards anew."""
+        """Forget which songs had a cover and which had none, and draw the cards anew."""
         self._thumbs.clear()
         with self._lock:
             self._report_version += 1
@@ -712,6 +712,7 @@ class Api:
             share = locations.on_share(source["path"]) or source["options"].get("share")
             used |= drives.hosts(self.store.song_locations(source["id"])) | ({drives.of_share(share).host} if share else set())
         self._sign_ins.forget(keep=used)
+        self._look_for_covers_again()
         used = {shares.short_name(host) for host in used}
         names = self.settings["share_users"]
         self.settings.update({"share_users": {host: name for host, name in names.items() if shares.short_name(host) in used}})
@@ -1043,6 +1044,7 @@ class Api:
             self.clear_caches()
         self.settings.reset()
         self._sign_ins.forget()
+        self._look_for_covers_again()
         configure_logging(False)
         self._apply_flags()
         with self._lock:

@@ -128,6 +128,16 @@ def test_forgetting(nas):
     shares.sign_in("HomeNAS", "me", "secret")
     shares.forget("homenas.local")
     assert not shares.signed_in("HomeNAS") and not shares.exists(SONG)
+    assert not nas.connection.transport.connected
+
+
+def test_forgetting_when_the_connection_wont_close(nas):
+    def close():
+        raise OSError("Input/output error")
+    shares.sign_in("HomeNAS", "me", "secret")
+    nas.connection.transport.close = close
+    shares.forget_all()
+    assert not shares.signed_in("HomeNAS")
 
 
 def test_errors_are_the_ones_files_give(nas):

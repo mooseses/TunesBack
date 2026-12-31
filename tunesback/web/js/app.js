@@ -446,7 +446,11 @@ export async function runAnalysis({ quiet = false } = {}) {
 
 /** Show first-run set-up; when it finishes, load the library and show a recap. */
 function openSetup(options = {}) {
-  openOnboarding({ finish: () => showLibrary({ recap: true }), ...options });
+  const finish = async () => {
+    await showLibrary({ recap: true });
+    remindAboutDrives(driveConnected); // connecting it can be skipped there
+  };
+  openOnboarding({ finish, ...options });
 }
 
 async function showLibrary({ recap }) {

@@ -14,6 +14,7 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 - **A library on a network drive keeps working after you log in again on KDE.** KDE gives the drive a new address at each login, and TunesBack kept looking at the old one. It now follows the drive, and reads the library as soon as you've connected it.
 - **In the Flatpak**, a library on a network drive or a USB drive could show "Couldn't be read" for good. TunesBack now remembers where it really is. A library this already happened to has a *Choose again* button, which keeps your readings.
+- **Skip connecting a drive in set-up and TunesBack now says why covers are missing**, on every page, with a button to connect it. Before, it only did so after a restart.
 
 ### Changed
 

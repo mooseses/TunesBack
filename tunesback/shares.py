@@ -8,6 +8,7 @@ There's only reading here, on purpose: TunesBack never changes anything on a sha
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import stat as stat_module
@@ -92,6 +93,13 @@ class _Computer:
         with self._lock:
             self._options = None
 
+    def sign_out(self) -> None:
+        with self._lock:
+            for connection in (self._options or {}).get("connection_cache", {}).values():
+                with contextlib.suppress(OSError):
+                    connection.transport.close()
+            self._options = None
+
     def try_again(self) -> None:
         self._off_until = float("-inf")
 
@@ -119,7 +127,9 @@ def add(host: str, user: str, password: Callable[[], Optional[str]]) -> None:
 
 
 def forget(host: str) -> None:
-    _computers.pop(short_name(host), None)
+    computer = _computers.pop(short_name(host), None)
+    if computer is not None:
+        computer.sign_out()
 
 
 def forget_all(but: Iterable[str] = ()) -> None:

@@ -597,8 +597,10 @@ def test_removing_the_last_library_on_a_share_signs_out(start, nas, picked, libr
     here = api.call("add_library", {"path": str(library("here.xml", [track(1, "Airbag", plays=1, Location=NAS_SONG)]))})["source"]["id"]
     api.call("remove_library", {"source_id": there})
     assert shares.signed_in("HomeNAS")  # its songs are there
+    assert api.call("artwork", {"locations": [NAS_SONG]})["art"][NAS_SONG]
     api.call("remove_library", {"source_id": here})
     assert not shares.signed_in("HomeNAS") and api.settings["share_users"] == {}
+    assert api.call("artwork", {"locations": [NAS_SONG]}) == {"art": {NAS_SONG: None}}  # as on the cards
     start()
     assert not shares.signed_in("HomeNAS")
 
@@ -606,7 +608,9 @@ def test_removing_the_last_library_on_a_share_signs_out(start, nas, picked, libr
 def test_starting_over_signs_out(start, nas):
     api = start()
     api.call("connect_drive", SIGN_IN)
+    assert api.call("artwork", {"locations": [NAS_SONG]})["art"][NAS_SONG]
     api.call("reset_all", {})
+    assert api.call("artwork", {"locations": [NAS_SONG]}) == {"art": {NAS_SONG: None}}
     start()
     assert not shares.signed_in("HomeNAS")
 
