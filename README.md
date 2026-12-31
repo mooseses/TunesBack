@@ -50,7 +50,7 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
 
 - **Which Mac?** Apple menu → About This Mac: "Chip: Apple M…" is Apple silicon, "Processor: Intel…" is Intel.
 - **macOS, first launch:** the app isn't notarized yet, so macOS asks first. Open **System Settings → Privacy & Security** and choose **Open Anyway**.
-- **Linux:** every package brings its own Qt, so it doesn't depend on your system's web view. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). The Flatpak uses Flathub's `org.freedesktop.Platform` 26.08 runtime. On KDE, a Flatpak can't use network drives by itself: if your library or songs are on one, choose another package, such as the AppImage.
+- **Linux:** every package brings its own Qt, so it doesn't depend on your system's web view. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). The Flatpak uses Flathub's `org.freedesktop.Platform` 26.08 runtime. On KDE, a Flatpak can't see the network drives your system connects, so if your library or songs are on one, TunesBack signs in to it itself: press **Connect** and enter the user name and password you have there.
 - **Updates:** TunesBack checks GitHub once a day and offers new versions; you can also use **About TunesBack → Check for Updates**. Betas are offered to beta users, or to anyone who turns on **Settings → Get beta versions**.
 
 ## Features
@@ -235,7 +235,7 @@ The code is in `tunesback/stats/listening_age.py`.
 
 **Album art is missing.** TunesBack reads artwork embedded in your music files (or a `cover.jpg`,
 `folder.jpg` or `front.jpg` next to them). Artwork iTunes downloaded with "Get Album Art" is stored elsewhere
-and can't be read. Files on network shares need the share to be mounted first. TunesBack converts paths
+and can't be read. Files on a network share need it to be connected: TunesBack shows you how. TunesBack converts paths
 between systems: UNC paths on Windows, GVFS and KIO mounts on Linux, `/Volumes` on macOS.
 
 **Something else looks wrong.** Turn on the **Dev space** in Settings, then **Dev space → Detailed logging**,
@@ -295,7 +295,7 @@ aren't music libraries at all, which `tests/test_others.py` makes sure are turne
 
 `tests/real/` has no stand-ins: Rockbox's simulator, ListenBrainz's own server, the official Plex server,
 Strawberry, Clementine, Rhythmbox, Kodi, Elisa, Navidrome and Jellyfin play real files, and TunesBack has to agree
-with them about what was played. The **Real services** workflow runs them every night and before each release,
+with them about what was played. Covers and a library are read from a real Samba share. The **Real services** workflow runs them every night and before each release,
 along with a public history read from Last.fm itself (when there's a `LASTFM_API_KEY` secret).
 
 ```
@@ -327,7 +327,8 @@ from the changelog and checksums. Pre-release versions are published as pre-rele
 
 - [pywebview](https://pywebview.flowrl.com/) for the native window, [resvg](https://github.com/linebender/resvg)
   (via [resvg-py](https://github.com/baseplate-admin/resvg-py)) to draw cards, [Pillow](https://pillow.readthedocs.io/),
-  [mutagen](https://mutagen.readthedocs.io/) and [python-dateutil](https://dateutil.readthedocs.io/).
+  [mutagen](https://mutagen.readthedocs.io/) and [python-dateutil](https://dateutil.readthedocs.io/). On Linux also
+  [smbprotocol](https://github.com/jborean93/smbprotocol) and [jeepney](https://gitlab.com/takluyver/jeepney).
 - Typefaces under the SIL Open Font License: [Figtree](https://github.com/erikdkennedy/figtree),
   [Instrument Serif](https://github.com/Instrument/instrument-serif), [Space Mono](https://github.com/googlefonts/spacemono)
   and [Anton](https://github.com/googlefonts/AntonFont).

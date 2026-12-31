@@ -15,7 +15,7 @@ import { call } from "../api.js";
 import { state } from "../app.js";
 import { plugPicture } from "../plug.js";
 import { h, icon, number, relativeTime, shortDate } from "../util.js";
-import { connectDrive, missingDrives } from "./drives.js";
+import { connectDrive, missingDrives, sayConnected } from "./drives.js";
 
 const STEPS_FOR = {
   itunes: ["location", "find", "history"],
@@ -104,7 +104,10 @@ function connectNextDrive() {
     if (!current()) return;
     flow.driveView = view;
     show("none");
-  }, () => current() && nextDrive());
+  }, (result) => {
+    if (!result.remembered) sayConnected(drive, result);
+    if (current()) nextDrive();
+  });
 }
 
 function nextDrive() {

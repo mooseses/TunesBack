@@ -915,6 +915,60 @@ def test_a_library_that_isnt_where_it_was(browser, tmp_path):
         page.context.close()
 
 
+def test_the_flatpak_signs_in_to_a_nas_itself(browser, tmp_path):
+    expect = sync_api.expect
+    with running(tmp_path, "--nas-flatpak") as (url, info):
+        locked = Path(info["locked"])
+        locked.touch()  # nowhere to keep the password at first
+        page = open_page(browser, url)
+        notice, dialog, toast = page.locator("#notice"), page.locator("#message-dialog"), page.locator(".toast", has_text="is connected")
+        expect(notice).to_contain_text("Your songs are on HomeNAS")
+        page.locator('.nav-item[data-view="services"]').click()
+        problem = page.locator(".service-error")
+        expect(problem).to_contain_text("“Exports” is on homenas.local, which isn't connected.")
+        page.shot("nas-flatpak-1-services")
+
+        # From the library's card: a wrong password first, then the right one. It's one computer: the songs are there too.
+        problem.get_by_role("button", name="Connect").click()
+        expect(dialog.locator("h2")).to_have_text("Connect to homenas.local")
+        name, password = dialog.get_by_label("User name on homenas.local"), dialog.get_by_label("Password on homenas.local")
+        name.fill(USER)
+        name.press("Enter")
+        expect(password).to_be_focused()
+        password.fill("wrong")
+        page.shot("nas-flatpak-2-sign-in")
+        password.press("Enter")
+        expect(dialog.locator(".oobe-result.error")).to_have_text("homenas.local doesn't accept that user name and password.")
+        page.shot("nas-flatpak-3-wrong")
+        password.fill("secret")
+        dialog.get_by_role("button", name="Sign in").click()
+        expect(toast).to_contain_text("homenas.local is connected. Your password store isn't open, so TunesBack will ask again next time.")
+        page.shot("nas-flatpak-4-not-kept")
+        expect(dialog).to_be_hidden()
+        expect(problem).to_have_count(0)
+        expect(notice).to_be_hidden()
+        expect(page.locator(".service-name .muted")).to_have_text("smb://homenas.local/My Music/Exports")
+        expect(page.locator(".service-stat", has_text="Readings").locator("b")).to_have_text("1")
+        page.locator('.nav-item[data-view="overview"]').click()
+        expect(page.locator(".art.loaded").first).to_be_visible()
+        page.shot("nas-flatpak-5-covers")
+
+        # From the reminder, after starting over: that signs out.
+        locked.unlink()
+        for action, args in (("reset_all", "{}"), ("update_settings", '{"changes": {"setup_done": true}}')):
+            page.evaluate("""([action, body]) => fetch(`/api/${action}`, {method: "POST", body, headers: {"Content-Type": "application/json",
+                "X-TunesBack-Token": document.querySelector("meta[name=tunesback-token]").content}})""", [action, args])
+        page.reload()
+        notice.get_by_role("button", name="Connect").click()
+        dialog.get_by_label("User name on HomeNAS").fill(USER)
+        dialog.get_by_label("Password on HomeNAS").fill("secret")
+        dialog.get_by_role("button", name="Sign in").click()
+        expect(toast).to_have_text("HomeNAS is connected")
+        expect(notice).to_be_hidden()
+        assert not page.problems, page.problems
+        page.context.close()
+
+
 def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
     expect = sync_api.expect
     with running(tmp_path, "--nas") as (url, info):

@@ -8,6 +8,7 @@ on:
     paths:
       - "tests/real/**"
       - "tunesback/sources/**"
+      - "tunesback/shares.py"
       - ".github/workflows/services.yml"
   workflow_dispatch:
   workflow_call:
@@ -93,6 +94,24 @@ jobs:
         run: pytest -v -s tests/real/test_plex.py
         env:
           TUNESBACK_REAL: plex,plex.tv
+
+  shares:
+    # Samba, which most NASes run: signing in to a share, and reading covers and a library from it.
+    name: Network share
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg samba
+          pip install -e . pytest
+      - name: Read from a share
+        run: sudo env TUNESBACK_REAL=shares "$(which python)" -m pytest -v tests/real/test_shares.py -p no:cacheprovider
 
   lastfm:
     # The real Last.fm. With no LASTFM_API_KEY secret, only what it says to a wrong key.

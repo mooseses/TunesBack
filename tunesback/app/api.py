@@ -21,9 +21,9 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import urlsplit
 
-from .. import __version__, updates
+from .. import __version__, shares, updates
 from ..version import parse as parse_version
-from ..art import artwork, drives
+from ..art import artwork, drives, locations
 from ..art.artwork import ThumbnailCache
 from ..cards import CardChoice, CardData, build_data, catalog, draw, normalize, plan, resolve_theme
 from ..cards.layouts.base import FORMATS
@@ -43,6 +43,7 @@ from ..stats.listening_age import ListeningAge
 from ..stats.report import Report, build_report
 from . import connect, devtools, launch
 from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir
+from .sign_ins import SignIns
 
 if TYPE_CHECKING:
     from .window import DesktopWindow
@@ -94,6 +95,10 @@ class Api:
         self._render_times: deque = deque(maxlen=60)
         self._apply_flags()
         self.store = LibraryStore(self._store_path)
+        shares.FIND = connect.find
+        self._sign_ins = SignIns(self._store_path.with_name("shares.json"))
+        if connect.by_itself():
+            self._sign_ins.load()
         self._migrate_snapshot_folder()
 
     # --- dispatch ---
@@ -355,14 +360,14 @@ class Api:
     def _library_mode(path: str, kind: str) -> str:
         """"folder" or "file": which of them the exports at a path are."""
         fmt = foobar2000 if kind == "foobar2000" else itunes_xml
-        if os.path.isdir(path):
+        if shares.isdir(path):
             if not fmt.scan_folder(path):
                 raise UserError("There are no foobar2000 statistics exports in that folder." if kind == "foobar2000"
                                 else "There are no library exports in that folder.")
             return "folder"
-        if os.path.isfile(path):
+        if shares.isfile(path):
             try:
-                with open(path, "rb") as f:
+                with shares.open_file(path) as f:
                     header = f.read(16 * 1024)
             except OSError as e:
                 raise UserError(f"Can't open that file: {e}") from e
@@ -435,8 +440,10 @@ class Api:
                     listens += result.plays
                 elif result.status == "error":
                     path = (self.store.source(source["id"]) or source)["path"]  # its drive can have moved
-                    problems.append({"source": path, "error": result.error,
-                                     "missing": source["mode"] in ("file", "folder") and not os.path.exists(path)})
+                    problems.append({
+                        "source": path, "error": result.error, "drive": result.drive and dataclasses.asdict(result.drive),
+                        # Another place to read it from may be all it takes.
+                        "missing": source["mode"] in ("file", "folder") and not result.drive and not shares.exists(path)})
         return {"new": new, "listens": listens, "problems": problems}
 
     def move_library(self, source_id: int, path: str) -> dict:
@@ -460,22 +467,26 @@ class Api:
                    for drive in drives.missing(self.store.song_locations(source["id"]))]
         return {"drives": [dataclasses.asdict(drive) for drive in dict.fromkeys(missing)]}
 
-    def connect_drive(self, drive: dict, user: Optional[str] = None, sign_in: bool = True) -> dict:
+    def connect_drive(self, drive: dict, user: Optional[str] = None, sign_in: bool = True,
+                      password: Optional[str] = None) -> dict:
         """Connect one of those drives, a step at a time: returns the `step` that's left to the user
-        (see connect.connect()). `sign_in`: open the share for them to sign in, when it's time to."""
+        (see connect.connect()). `sign_in`: open the share for them to sign in, when it's time to.
+        `remembered`: whether TunesBack could keep the password, if it needed one."""
         drive = drives.Drive(**drive)
         names = self.settings["share_users"]
         user = (user or "").strip() or names.get(drive.host)
         try:
-            step = None if drives.is_connected(drive) else connect.connect(drive, user, sign_in)
+            step = None if drives.is_connected(drive) and password is None else connect.connect(drive, user, sign_in, password)
         except connect.CantConnect as e:
             raise UserError(str(e)) from e
         connected = drives.is_connected(drive)
+        remembered = self._sign_ins.keep(drive.host, user or "", password) if connected and password is not None else True
         if connected:
             if user:
                 self.settings.update({"share_users": {**names, drive.host: user}})
             self._look_for_covers_again()
-        return {"connected": connected, "step": None if connected else step, "user": user or getpass.getuser()}
+        return {"connected": connected, "step": None if connected else step, "user": user or getpass.getuser(),
+                "remembered": remembered}
 
     def _look_for_covers_again(self) -> None:
         """Forget which songs had no cover, and draw the cards anew."""
@@ -690,9 +701,20 @@ class Api:
 
     def remove_library(self, source_id: int) -> dict:
         self.store.remove_source(int(source_id))
+        self._sign_out_of_unused_shares()
         if not self.store.sources():
             self.settings.update({"setup_done": False})
         return self.library()
+
+    def _sign_out_of_unused_shares(self) -> None:
+        used = set()
+        for source in self.store.sources():
+            share = locations.on_share(source["path"]) or source["options"].get("share")
+            used |= drives.hosts(self.store.song_locations(source["id"])) | ({drives.of_share(share).host} if share else set())
+        self._sign_ins.forget(keep=used)
+        used = {shares.short_name(host) for host in used}
+        names = self.settings["share_users"]
+        self.settings.update({"share_users": {host: name for host, name in names.items() if shares.short_name(host) in used}})
 
     def _source_json(self, source_id: int) -> dict:
         source = next((s for s in self.store.sources() if s["id"] == source_id), None) or {}
@@ -1020,6 +1042,7 @@ class Api:
                 self.store.remove_source(source["id"])
             self.clear_caches()
         self.settings.reset()
+        self._sign_ins.forget()
         configure_logging(False)
         self._apply_flags()
         with self._lock:

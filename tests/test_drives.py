@@ -8,7 +8,8 @@ from datetime import datetime
 import pytest
 from PIL import Image
 
-from tunesback.app import connect
+from tunesback import shares
+from tunesback.app import connect, sign_ins
 from tunesback.app.api import Api
 from tunesback.app.settings import Settings
 from tunesback.art import drives, locations
@@ -16,6 +17,7 @@ from tunesback.art.drives import Drive
 from tunesback.library import LibraryStore
 
 from .conftest import track
+from .fake_nas import FakeNas
 
 NAS_SONG = "file://localhost//HomeNAS/My%20Music/Music/Radiohead/01%20Airbag.m4a"
 NAS = Drive("My Music", host="HomeNAS")
@@ -256,11 +258,9 @@ def test_a_nas_that_isnt_there(api, desktop):
     assert desktop.opened == []
 
 
-def test_kde_without_what_it_needs(api, desktop, monkeypatch):
+def test_kde_without_what_it_needs(api, desktop):
     desktop.kio_fuse = False
     assert "kio-fuse" in api.call("connect_drive", {"drive": SHARE})["error"]
-    monkeypatch.setattr(connect, "IN_FLATPAK", True)
-    assert "Flatpak" in api.call("connect_drive", {"drive": SHARE})["error"]
 
 
 def test_a_usb_drive_is_yours_to_plug_in(api, desktop):
@@ -354,7 +354,7 @@ def test_a_library_added_again_after_the_move_stays_as_it_is(api, exports):
     now = str(_new_login(exports))
     new = api.call("add_library", {"path": now})["source"]
     problem, = api.call("refresh_readings", {})["problems"]
-    assert "Can't reach" in problem["error"]
+    assert "Can't find" in problem["error"]
     assert "connected already" in api.call("move_library", {"source_id": old["id"], "path": now})["error"]
     assert [s["path"] for s in api.call("library", {})["sources"]] == [str(exports), now] and new["id"] != old["id"]
 
@@ -363,7 +363,8 @@ def test_a_share_that_isnt_connected_yet_is_still_out_of_reach(api, exports):
     api.call("add_library", {"path": str(exports)})
     shutil.rmtree(_new_login(exports).parents[1])
     problem, = api.call("refresh_readings", {})["problems"]
-    assert "Is the drive connected?" in problem["error"] and problem["missing"]
+    assert problem["error"] == "“Exports” is on homenas.local, which isn't connected."
+    assert problem["drive"] == {"name": "My Music", "host": "homenas.local", "root": ""} and not problem["missing"]
     assert len(_readings(api)) == 2
 
 
@@ -403,7 +404,7 @@ def test_the_flatpak_keeps_the_stand_in_when_it_cant(exports, stand_in):
 
 
 def test_a_lost_stand_in_is_chosen_again_and_keeps_its_readings(api, exports, stand_in):
-    host = "/run/user/1000/kio-fuse-{}/smb/homenas.local/My Music/Exports"
+    host = "/run/user/1000/kio-fuse-{}/sftp/homenas.local/My Music/Exports"  # nothing TunesBack can open itself
     given = stand_in(exports, host.format("AbCd"))
     source = api.call("add_library", {"path": str(given)})["source"]
     now = _new_login(exports)
@@ -421,3 +422,197 @@ def test_the_folder_chosen_again_must_have_exports(api, exports, tmp_path):
     (tmp_path / "empty").mkdir()
     assert "no library exports" in api.call("move_library", {"source_id": source["id"], "path": str(tmp_path / "empty")})["error"]
     assert api.call("library", {})["sources"][0]["path"] == str(exports)
+
+
+# --- Flatpak on KDE: TunesBack opens the share itself ---
+
+PICKED = "/run/user/1000/kio-fuse-AbCd/smb/me@homenas.local/My Music/Exports"  # what KDE's file picker opened
+THERE = "smb://homenas.local/My Music/Exports"
+SIGN_IN = {"drive": SHARE, "user": "me", "password": "secret"}
+
+
+@pytest.fixture
+def nas(tmp_path, library, monkeypatch, stand_in):
+    """A NAS with songs, and the exports of a library of them."""
+    nas = FakeNas(tmp_path / "nas")
+    (nas.folder / "My Music/Exports").mkdir(parents=True)
+    (nas.folder / "My Music/Music/Radiohead").mkdir(parents=True)
+    (nas.folder / "My Music/Music/Radiohead/01 Airbag.m4a").touch()
+    Image.new("RGB", (300, 300), "red").save(nas.folder / "My Music/Music/Radiohead/cover.jpg")
+    for year in (2024, 2025):
+        library(f"nas/My Music/Exports/{year}.xml", [track(1, "Airbag", plays=year, Location=NAS_SONG)], datetime(year, 1, 1))
+    monkeypatch.setattr(shares, "_client", lambda: nas)
+    monkeypatch.setattr(shares, "FIND", None)
+    monkeypatch.setattr(shares, "_computers", {})
+    monkeypatch.setattr(connect, "SYSTEM", "Linux")
+    monkeypatch.setattr(connect, "IN_FLATPAK", True)
+    monkeypatch.setattr(connect, "find", nas.find)
+    monkeypatch.setattr(sign_ins, "app_secret", lambda: b"s" * 64)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    return nas
+
+
+@pytest.fixture
+def start(nas, tmp_path, monkeypatch):
+    """Start TunesBack (again)."""
+    monkeypatch.setattr("getpass.getuser", lambda: "somebody")
+
+    def start():
+        shares._computers.clear()
+        return Api(Settings(tmp_path / "s.json"), thumbnail_dir=tmp_path / "t", store_path=tmp_path / "l.sqlite")
+    return start
+
+
+@pytest.fixture
+def picked(nas, stand_in):
+    """The exports' folder, as the Flatpak is given it."""
+    return stand_in(nas.folder / "My Music/Exports", PICKED)
+
+
+def _sources(api):
+    return [s["path"] for s in api.call("library", {})["sources"]]
+
+
+def _log_in_again(picked):
+    picked.unlink()  # KDE has a new folder for the share, and the stand-in is for the old one
+
+
+def test_covers_from_a_share_the_flatpak_opens_itself(start, nas, library):
+    api = start()
+    api.call("add_library", {"path": str(library("here.xml", [track(1, "Airbag", plays=1, Location=NAS_SONG)]))})
+    assert api.call("missing_drives", {}) == {"drives": [SHARE]}
+    assert api.call("artwork", {"locations": [NAS_SONG]}) == {"art": {NAS_SONG: None}}
+    result = api.call("connect_drive", {"drive": SHARE})
+    assert (result["connected"], result["step"], result["user"]) == (False, "password", "somebody") and nas.tried == []
+    assert "doesn't accept" in api.call("connect_drive", {**SIGN_IN, "password": "wrong"})["error"]
+    result = api.call("connect_drive", SIGN_IN)
+    assert (result["connected"], result["remembered"]) == (True, True)
+    assert api.call("artwork", {"locations": [NAS_SONG]})["art"][NAS_SONG].startswith("data:image/jpeg")
+    assert api.call("missing_drives", {}) == {"drives": []}
+
+    again = start()  # and nothing to do from then on
+    assert again.call("missing_drives", {}) == {"drives": []}
+    assert again.call("artwork", {"locations": [NAS_SONG]})["art"][NAS_SONG].startswith("data:image/jpeg")
+    assert b"secret" not in b"".join(f.read_bytes() for f in again._store_path.parent.glob("*.*") if f.is_file())
+
+
+def test_connecting_a_nas_thats_off(start, nas):
+    nas.on = False
+    assert "isn't answering" in start().call("connect_drive", {"drive": SHARE})["error"]
+
+
+def test_signed_in_as_someone_who_cant_open_the_share(start, nas):
+    error = start().call("connect_drive", {**SIGN_IN, "drive": {**SHARE, "name": "Private"}})["error"]
+    assert "can't open “Private”" in error
+
+
+def test_without_a_password_store_it_works_until_the_next_start(start, nas, monkeypatch):
+    def locked():
+        raise OSError("No password store")
+    monkeypatch.setattr(sign_ins, "app_secret", locked)
+    result = start().call("connect_drive", SIGN_IN)
+    assert (result["connected"], result["remembered"]) == (True, False)
+    result = start().call("connect_drive", {"drive": SHARE})
+    assert (result["connected"], result["step"], result["user"]) == (False, "password", "me")
+
+
+def test_a_library_on_the_share_is_read_from_there_once_signed_in(start, nas, picked):
+    api = start()
+    source = api.call("add_library", {"path": str(picked)})["source"]
+    # KDE rounds the time a file was changed to seconds: they're the same files all the same.
+    with api.store._db as db:
+        db.execute("UPDATE readings SET file_mtime = CAST(file_mtime AS INTEGER)")
+    api.call("connect_drive", SIGN_IN)
+    assert api.call("refresh_readings", {}) == {"new": 0, "listens": 0, "problems": []}
+    assert _sources(api) == [THERE] and api.call("library", {})["sources"][0]["id"] == source["id"]
+    assert _readings(api) == [("2024", 2024), ("2025", 2025)]
+
+
+def test_a_new_login_doesnt_matter_once_signed_in(start, nas, picked, library):
+    api = start()
+    api.call("add_library", {"path": str(picked)})
+    api.call("connect_drive", SIGN_IN)
+    _log_in_again(picked)
+    library("nas/My Music/Exports/2026.xml", [track(1, "Airbag", plays=2026, Location=NAS_SONG)], datetime(2026, 1, 1))
+    again = start()
+    assert again.call("refresh_readings", {}) == {"new": 1, "listens": 0, "problems": []}
+    assert _sources(again) == [THERE] and _readings(again)[-1] == ("2026", 2026)
+
+
+def test_after_a_new_login_without_a_sign_in_connecting_is_all_it_takes(start, nas, picked):
+    api = start()
+    api.call("add_library", {"path": str(picked)})
+    _log_in_again(picked)
+    api = start()
+    problem, = api.call("refresh_readings", {})["problems"]
+    assert "homenas.local, which isn't connected" in problem["error"] and not problem["missing"]
+    assert api.call("connect_drive", {**SIGN_IN, "drive": problem["drive"]})["connected"] is True
+    assert api.call("refresh_readings", {})["problems"] == [] and _sources(api) == [THERE]
+    assert len(_readings(api)) == 2
+
+
+def test_a_library_picked_while_signed_in(start, nas, picked):
+    api = start()
+    api.call("connect_drive", SIGN_IN)
+    assert api.call("add_library", {"path": str(picked)})["source"]["path"] == THERE
+    assert len(_readings(api)) == 2
+
+
+def test_one_export_on_the_share(start, nas, stand_in):
+    api = start()
+    api.call("add_library", {"path": str(stand_in(nas.folder / "My Music/Exports/2025.xml", PICKED + "/2025.xml"))})
+    api.call("connect_drive", SIGN_IN)
+    assert api.call("refresh_readings", {}) == {"new": 0, "listens": 0, "problems": []}
+    assert _sources(api) == [THERE + "/2025.xml"]
+
+
+def test_a_folder_that_was_moved_on_the_share(start, nas, picked):
+    api = start()
+    api.call("connect_drive", SIGN_IN)
+    source = api.call("add_library", {"path": str(picked)})["source"]
+    (nas.folder / "My Music/Exports").rename(nas.folder / "My Music/Snapshots")
+    problem, = api.call("refresh_readings", {})["problems"]
+    assert "Can't find" in problem["error"] and problem["missing"] and problem["drive"] is None
+    (nas.folder / "My Music/Snapshots").rename(nas.folder / "My Music/Exports")
+    assert api.call("refresh_readings", {})["problems"] == [] and _sources(api) == [source["path"]]
+
+
+def test_a_nas_thats_off_for_now(start, nas, picked):
+    api = start()
+    api.call("connect_drive", SIGN_IN)
+    api.call("add_library", {"path": str(picked)})
+    nas.on = False
+    nas.drop()
+    problem, = api.call("refresh_readings", {})["problems"]
+    assert "isn't connected" in problem["error"] and "isn't answering" in api.call("connect_drive", {"drive": problem["drive"]})["error"]
+    nas.on = True
+    assert api.call("connect_drive", {"drive": problem["drive"]})["connected"] is True  # with the password from before
+    assert api.call("refresh_readings", {})["problems"] == [] and len(_readings(api)) == 2
+
+
+def test_removing_the_last_library_on_a_share_signs_out(start, nas, picked, library):
+    api = start()
+    api.call("connect_drive", SIGN_IN)
+    there = api.call("add_library", {"path": str(picked)})["source"]["id"]
+    here = api.call("add_library", {"path": str(library("here.xml", [track(1, "Airbag", plays=1, Location=NAS_SONG)]))})["source"]["id"]
+    api.call("remove_library", {"source_id": there})
+    assert shares.signed_in("HomeNAS")  # its songs are there
+    api.call("remove_library", {"source_id": here})
+    assert not shares.signed_in("HomeNAS") and api.settings["share_users"] == {}
+    start()
+    assert not shares.signed_in("HomeNAS")
+
+
+def test_starting_over_signs_out(start, nas):
+    api = start()
+    api.call("connect_drive", SIGN_IN)
+    api.call("reset_all", {})
+    start()
+    assert not shares.signed_in("HomeNAS")
+
+
+def test_elsewhere_the_system_asks_for_the_password(start, nas, monkeypatch):
+    for desktop, flatpak in (("KDE", False), ("GNOME", True)):
+        monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
+        monkeypatch.setattr(connect, "IN_FLATPAK", flatpak)
+        assert not connect.by_itself()

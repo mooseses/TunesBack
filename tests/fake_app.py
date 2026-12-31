@@ -4,6 +4,7 @@ Spotify without an account, and without touching your own settings or library.
     python -m tests.fake_app             # in your browser
     python -m tests.fake_app --window    # in the desktop window
     python -m tests.fake_app --nas       # with an iTunes library whose songs are on a NAS that isn't connected
+    python -m tests.fake_app --nas-flatpak   # the same for the Flatpak on KDE, with a library of exports on the NAS too
     python -m tests.fake_app --home DIR --port 8790 --no-open   # how the end-to-end test runs it
 
 Set-up then finds the test iTunes library and a Rockbox player on its own, and accepts:
@@ -162,10 +163,53 @@ def put_songs_on_a_nas(home: Path, library: Path) -> Path:
     return mounts
 
 
+def put_a_library_on_a_nas(home: Path) -> Path:
+    """The Flatpak on KDE, after a new login: its library's exports and songs are on a NAS that TunesBack has to open
+    itself. USER's password is "secret". Returns the file that says the password store is locked, when it's there."""
+    import tunesback.shares as shares
+    from tunesback.app import connect, sign_ins
+    from tunesback.app.api import Api
+    from tunesback.app.settings import Settings
+    from tunesback.art import locations
+
+    from .fake_nas import FakeNas
+
+    library = home / "library.xml"
+    put_songs_on_a_nas(home, library)
+    nas = FakeNas(home / "NAS", user=USER)
+    exports = nas.folder / "My Music" / "Exports"
+    exports.mkdir()
+    library.rename(exports / "2024.xml")
+    locked = home / "locked"
+
+    def app_secret() -> bytes:
+        if locked.exists():
+            raise OSError("Locked")
+        return b"s" * 64
+
+    shares._client = lambda: nas
+    connect.IN_FLATPAK, connect.find, sign_ins.app_secret = True, nas.find, app_secret
+    # What KDE's file picker gave, which is gone since.
+    run = home / "run"
+    picked = run / "doc" / "1a2b" / "Exports"
+    picked.parent.mkdir(parents=True)
+    picked.symlink_to(exports)
+    locations.runtime_dir = lambda: str(run)
+
+    def getxattr(path, name):
+        os.stat(path)
+        return b"/run/user/1000/kio-fuse-AbCd/smb/homenas.local/My Music/Exports"
+    os.getxattr = getxattr
+    Api(Settings()).call("add_library", {"path": str(picked)})
+    picked.unlink()
+    return locked
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m tests.fake_app", description=__doc__.splitlines()[0])
     parser.add_argument("--home", type=Path, help="keep TunesBack's settings and library here (default: a new temporary folder)")
     parser.add_argument("--nas", action="store_true", help="put the iTunes library's songs on a NAS that isn't connected")
+    parser.add_argument("--nas-flatpak", action="store_true", help="skip set-up: the Flatpak on KDE, with a library and its songs on a NAS")
     parser.add_argument("--exports", help="skip set-up: a library made of this folder of iTunes exports")
     parser.add_argument("--window", action="store_true", help="open the desktop window instead of a browser tab")
     parser.add_argument("--port", type=int, default=0, help="in the browser: port to listen on")
@@ -212,6 +256,8 @@ def main() -> None:
     }
     if args.nas:
         info["mounts"] = str(put_songs_on_a_nas(home, data["library"]))
+    if args.nas_flatpak:
+        info["locked"] = str(put_a_library_on_a_nas(home))
     (home / "fake_app.json").write_text(json.dumps(info, indent=1))
     print(f"""Fake services for TunesBack (home: {home})
   iTunes        set-up finds {data['library']}

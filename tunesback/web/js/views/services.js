@@ -5,8 +5,9 @@
 import { POLICIES, externalLink, openPrivacy } from "../about.js";
 import { call } from "../api.js";
 import { brandIcon } from "../brands.js";
-import { render as renderApp, renderNav, saveSettings, state } from "../app.js";
+import { driveConnected, render as renderApp, renderNav, saveSettings, state } from "../app.js";
 import { confirmAction, h, icon, number, relativeTime, shortDate, toast } from "../util.js";
+import { connectLibraryDrive } from "./drives.js";
 import { undatedNote } from "./onboarding.js";
 import { isReadable, loadLibrary, refresh, removeLibrary, sourceLabel } from "./setup.js";
 
@@ -128,7 +129,8 @@ function libraryCard(source) {
         h("button.btn", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
         h("button.btn.btn-ghost", { onclick: () => removeLibrary(source) }, "Remove"))),
     problem && h("div.service-error", icon("info"), h("span", problem.error),
-      problem.missing && h("button.btn", { onclick: () => chooseAgain(source) }, "Choose again")),
+      problem.drive ? h("button.btn", { onclick: () => connectLibraryDrive(problem.drive, driveConnected) }, "Connect")
+        : problem.missing && h("button.btn", { onclick: () => chooseAgain(source) }, "Choose again")),
     h("div.service-stats", source.counter
       ? [stat("Songs", number(newest?.track_count || 0)),
         stat("Plays", number(newest?.total_plays || 0)),

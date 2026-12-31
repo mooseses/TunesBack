@@ -1,9 +1,10 @@
 """Render a few cards from made-up data: proves a packaged build can draw cards
 (resvg, the bundled fonts, and a system font for other scripts), and has the
-certificates it needs to reach any online service."""
+certificates it needs to reach any online service, and on Linux what opens a network share."""
 from __future__ import annotations
 
 import random
+import sys
 from datetime import datetime
 
 from PIL import Image
@@ -77,4 +78,11 @@ def run(path: str) -> int:
     print(f"Drew {len(cards)} cards to {path} at {datetime.now():%H:%M:%S}")
     authorities = http.ssl_context().cert_store_stats()["x509_ca"]
     print(f"Trusts {authorities} certificate authorities")
+    if sys.platform == "linux":
+        import jeepney.io.blocking  # noqa: F401
+        import smbclient  # noqa: F401
+        import spnego
+        from cryptography.fernet import Fernet
+        assert Fernet(Fernet.generate_key()).encrypt(b"") and spnego.client("me", "secret", "nas").step()
+        print("Can open network shares")
     return 0 if authorities else 1

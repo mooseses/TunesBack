@@ -27,7 +27,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
-from .art import locations
+from . import shares
+from .art import drives, locations
 from .model import Snapshot, Track, normalize_key
 from .sources import foobar2000, itunes_xml, others, rockbox
 from .sources.plays import Play, SourceRemoved, match_log
@@ -122,15 +123,24 @@ class ReadingResult:
     reading: Optional[dict] = None
     error: Optional[str] = None
     plays: int = 0
+    drive: Optional[drives.Drive] = None  # what to connect to read it
 
 
 def _out_of_reach(path: str) -> ReadingResult:
     if locations.is_stand_in(path):
         return ReadingResult("error", error=(
-            f"TunesBack's Flatpak lost its access to “{os.path.basename(path)}”. That only lasts until the drive is "
-            "connected again, which KDE does at every login for a network drive. Choose it again to go on: your "
-            "readings are kept. The AppImage doesn't have this limit."))
+            f"TunesBack's Flatpak lost its access to “{os.path.basename(path)}”. Choose it again to go on: your "
+            "readings are kept."))
     return ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")
+
+
+def _lost_on(share: str) -> ReadingResult:
+    """Nothing is at an address on a share."""
+    drive = drives.of_share(share)
+    if drives.is_connected(drive):
+        return ReadingResult("error", error=f"Can't find {share} anymore. Was it moved?")
+    name = share.rpartition("/")[2]
+    return ReadingResult("error", error=f"“{name}” is on {drive.host}, which isn't connected.", drive=drive)
 
 
 def _now() -> str:
@@ -257,14 +267,22 @@ class LibraryStore:
                              (path, old, source_id, old, old, old))
         log.info("%s is now at %s", old, path)
 
-    def _follow(self, source: dict) -> str:
-        """A library's path, or the one its drive is at now."""
+    def _follow(self, source: dict) -> tuple[str, Optional[str]]:
+        """A library's path, or the one its drive is at now, and its address if TunesBack can read it on a share itself."""
         path = source["path"]
-        now = locations.real_path(path) if os.path.exists(path) else locations.moved_to(path) or path
+        there = shares.exists(path)
+        share = locations.on_share(path) if source["mode"] != "database" else None  # SQLite only opens real files
+        if not there and locations.is_stand_in(path):
+            share = source["options"].get("share")
+        elif share != source["options"].get("share"):
+            self.set_options(source["id"], share=share)  # a stand-in doesn't say so once it's lost
+        now = locations.real_path(path) if there else locations.moved_to(path) or path
+        if share and (locations.is_stand_in(now) or not there and now == path) and shares.exists(share):
+            now = share
         if now == path or self.find_source(source["kind"], now):  # added again since
-            return path
+            return path, share
         self.move_source(source["id"], now)
-        return now
+        return now, share
 
     def set_options(self, source_id: int, **changes) -> dict:
         """Merge changes into a source's options (e.g. how far a sync got)."""
@@ -299,9 +317,11 @@ class LibraryStore:
             return self.read_device(source_id)
         if source["mode"] not in ("file", "folder", "database"):
             return []  # play sources are synced, not read
-        path = self._follow(source)
+        path, share = self._follow(source)
         if source["mode"] == "database":
             return self.read_database(source_id)
+        if share and not shares.exists(path):
+            return [_lost_on(share)]
         if source["mode"] == "folder":
             return self.import_folder(source_id, path, origin="automatic")
         return [self.read_file(source_id, path, origin="automatic")]
@@ -311,7 +331,7 @@ class LibraryStore:
         return FORMATS.get(source["kind"] if source else "itunes", itunes_xml)
 
     def import_folder(self, source_id: int, folder: str, origin: str = "imported") -> list[ReadingResult]:
-        if not os.path.isdir(folder):
+        if not shares.isdir(folder):
             return [_out_of_reach(folder)]
         return [self.read_file(source_id, info.path, origin, info.date)
                 for info in self._format(source_id).scan_folder(folder)]
@@ -326,7 +346,7 @@ class LibraryStore:
 
     def _take_reading(self, source_id: int, path: str, origin: str, load) -> ReadingResult:
         try:
-            st = os.stat(path)
+            st = shares.stat(path)
         except OSError:
             return _out_of_reach(path)
         stamp = (st.st_mtime, st.st_size)
@@ -342,10 +362,10 @@ class LibraryStore:
         return ReadingResult("new", reading=self._reading(reading_id))
 
     def _read_before(self, source_id: int, path: str, stamp: Sequence) -> Optional[dict]:
-        """The reading that was taken of this very file."""
+        """The reading that was taken of this very file. (KDE leaves out the fraction of the second it was changed in.)"""
         with self._lock:
             row = self._db.execute(
-                "SELECT id FROM readings WHERE source_id = ? AND file_path = ? AND file_mtime = ? AND file_size = ?",
+                "SELECT id FROM readings WHERE source_id = ? AND file_path = ? AND ABS(file_mtime - ?) < 1 AND file_size = ?",
                 (source_id, path, *stamp)).fetchone()
         return self._reading(row["id"]) if row else None
 

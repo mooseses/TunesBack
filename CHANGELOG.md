@@ -4,15 +4,20 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 ## 2.0.0b5
 
-**TunesBack 2.0 Beta 5.** Libraries on a network drive. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+**TunesBack 2.0 Beta 5.** Music on a network drive, also in the Flatpak on KDE. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+### New
+
+- **Network drives work in the Flatpak on KDE:** press *Connect*, enter the user name and password you have on the drive once, and album covers and a library on it are read from there, also after you restart. A Flatpak can't see the drives KDE connects, so TunesBack opens this one itself. It only ever reads from it. Everywhere else your system connects the drive, as before.
 
 ### Fixed
 
 - **A library on a network drive keeps working after you log in again on KDE.** KDE gives the drive a new address at each login, and TunesBack kept looking at the old one. It now follows the drive, and reads the library as soon as you've connected it.
-- **In the Flatpak**, a library on a network drive or a USB drive could show "Couldn't be read" for good. Where the Flatpak is allowed to open the drive itself, it now remembers the real folder. Where it isn't (network drives on KDE), TunesBack says so and has a *Choose again* button that keeps your readings. The AppImage doesn't have that limit.
+- **In the Flatpak**, a library on a network drive or a USB drive could show "Couldn't be read" for good. TunesBack now remembers where it really is. A library this already happened to has a *Choose again* button, which keeps your readings.
 
 ### Changed
 
+- **The [privacy policy](https://github.com/mooseses/TunesBack/blob/main/PRIVACY.md) now covers network drives** that TunesBack signs in to itself (only the Flatpak on KDE does): your user name and password stay on this computer, the password encrypted with a key from your system's password store, and are only used to sign in to that drive. Remove the last library that uses the drive and they're deleted. The Flatpak needs one more permission for it, to find the drive by its name on your network.
 - The Flatpak uses the current Freedesktop runtime, 26.08. The one it used before no longer gets fixes.
 
 ## 2.0.0b4

@@ -26,7 +26,7 @@
   <releases>
     <release version="2.0.0~beta5" date="2026-12-31" type="development">
       <description>
-        <p>Libraries on a network drive keep working after you log in again.</p>
+        <p>Album covers and libraries on a network drive work in the Flatpak on KDE too, and keep working after you log in again.</p>
       </description>
     </release>
     <release version="2.0.0~beta4" date="2026-12-31" type="development">

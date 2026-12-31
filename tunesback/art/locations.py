@@ -13,6 +13,8 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Iterator, Optional
 
+from .. import shares
+
 log = logging.getLogger(__name__)
 
 SYSTEM = platform.system()
@@ -96,6 +98,8 @@ def _linux_candidates(uri: FileUri) -> Iterator[str]:
         yield under(folder)
     for base in ("/mnt", "/media", f"/media/{user()}", f"/run/media/{user()}"):
         yield os.path.join(base, *parts)
+    if shares.signed_in(uri.host):
+        yield shares.address(uri.host, parts)
 
 
 def runtime_dir() -> str:
@@ -114,16 +118,13 @@ def _kde_hosts(protocol: str = "smb") -> Iterator[str]:
 
 def moved_to(path: str) -> Optional[str]:
     """Where a path on a share is now: KDE shows shares in a folder with a new name at each login."""
-    def name(host: str) -> str:
-        return host.rpartition("@")[2].casefold().removesuffix(".local")
-
     old = KIO_FUSE.fullmatch(path)
     if old is None:
         return None
     protocol, computer, rest = old.groups()
     for host in _kde_hosts(protocol):
         now = host + rest
-        if name(os.path.basename(host)) == name(computer) and os.path.exists(now):
+        if shares.short_name(os.path.basename(host)) == shares.short_name(computer) and os.path.exists(now):
             return now
     return None
 
@@ -136,14 +137,28 @@ def is_stand_in(path: str) -> bool:
 
 def real_path(path: str) -> str:
     """Where a stand-in's file or folder really is, if TunesBack can open it there too."""
-    if is_stand_in(path):
-        try:
-            real = os.fsdecode(os.getxattr(path, "user.document-portal.host-path").rstrip(b"\0"))
-        except OSError:
-            return path
-        if os.path.exists(real):
-            return real
-    return path
+    real = _behind(path)
+    return real if real and os.path.exists(real) else path
+
+
+def _behind(stand_in: str) -> Optional[str]:
+    """What a stand-in stands for. Nothing says so anymore once it's lost."""
+    if not is_stand_in(stand_in):
+        return None
+    try:
+        return os.fsdecode(os.getxattr(stand_in, "user.document-portal.host-path").rstrip(b"\0"))
+    except OSError:
+        return None
+
+
+def on_share(path: str) -> Optional[str]:
+    """The address on its share (see shares.py) of a path that KDE shows, or that TunesBack opens itself."""
+    if path.startswith(shares.PREFIX):
+        return path
+    shown = KIO_FUSE.fullmatch(_behind(path) or path)
+    if shown is None or shown[1] != "smb":
+        return None
+    return shares.address(shown[2].rpartition("@")[2], [p for p in shown[3].split("/") if p])
 
 
 def _mounted_shares(share: str) -> Iterator[str]:
@@ -179,7 +194,7 @@ def user() -> str:
 
 def _listdir(path: str) -> list[str]:
     try:
-        return sorted(os.listdir(path))
+        return sorted(shares.listdir(path))
     except OSError:
         return []
 
@@ -204,7 +219,7 @@ def resolve_location(uri: Optional[str]) -> Optional[str]:
     if parsed is None:
         return None
     for candidate in candidates(parsed):
-        if os.path.exists(candidate):
+        if shares.exists(candidate):
             return candidate
     log.debug("No local file for %s", uri)
     return None

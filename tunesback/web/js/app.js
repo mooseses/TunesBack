@@ -30,7 +30,7 @@ export const state = {
   settings: {},
   sources: [],
   readings: [],
-  readProblems: new Map(), // a library's path -> why it couldn't be read last time: {error, missing}
+  readProblems: new Map(), // a library's path -> why it couldn't be read last time: {error, missing, drive}
   openSetup: (options) => openSetup(options),
   startId: undefined, // for a library on its own, the readings to recap between (null: from the beginning)
   endId: undefined,
@@ -484,13 +484,18 @@ async function init() {
     return;
   }
   await showLibrary({ recap: true });
-  remindAboutDrives(() => {
-    state.deck = null; // draw the cards again, with covers
-    render();
-    if (state.readProblems.size) setup.refresh({ quiet: true }).then(() => state.view === "services" && render()); // a library can be on it too
-  });
+  remindAboutDrives(driveConnected);
   syncInBackground();
   checkUpdatesInBackground();
+}
+
+/** A drive was connected: album covers are on it, and maybe a library. */
+export async function driveConnected() {
+  state.deck = null; // draw the cards again
+  render();
+  remindAboutDrives(driveConnected); // the next one, if there is one
+  await setup.refresh({ quiet: true });
+  if (state.view === "services") render();
 }
 
 /** Once a day (if turned on): say so when there's a newer TunesBack on GitHub. */
