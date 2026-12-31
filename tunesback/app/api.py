@@ -100,7 +100,7 @@ class Api:
 
     ACTIONS = frozenset({
         "state", "update_settings", "open_logs", "open_website", "open_url", "pick_folder", "pick_file", "progress", "cancel",
-        "catalog", "discover", "look_at_library", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
+        "catalog", "discover", "look_at_library", "add_library", "move_library", "import_exports", "refresh_readings", "library", "remove_library",
         "missing_drives", "connect_drive",
         "add_account", "plex_sign_in", "plex_servers", "connect_plex", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
@@ -338,28 +338,7 @@ class Api:
         if kind not in ("itunes", "musicbee", "foobar2000"):
             raise UserError("Unknown kind of library.")
         location = "network" if location == "network" else "local"
-        fmt = foobar2000 if kind == "foobar2000" else itunes_xml
-        if os.path.isdir(path):
-            if not fmt.scan_folder(path):
-                raise UserError("There are no foobar2000 statistics exports in that folder." if kind == "foobar2000"
-                                else "There are no library exports in that folder.")
-            mode = "folder"
-        elif os.path.isfile(path):
-            try:
-                with open(path, "rb") as f:
-                    header = f.read(16 * 1024)
-            except OSError as e:
-                raise UserError(f"Can't open that file: {e}") from e
-            if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
-                raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
-                                "Library → Playback Statistics → Export statistics.")
-            if kind != "foobar2000" and not itunes_xml.is_library_export(header):
-                raise UserError("That file isn't an iTunes or Apple Music library export.")
-            mode = "file"
-        else:
-            raise UserError("Can't find that file or folder. Is the drive connected?")
-
-        source = self.store.add_source(kind, mode, path, location)
+        source = self.store.add_source(kind, self._library_mode(path, kind), path, location)
         results = self.store.refresh(source["id"])
         errors = [r.error for r in results if r.status == "error"]
         readings = [r.reading for r in results if r.reading]
@@ -371,6 +350,29 @@ class Api:
         latest = max(readings, key=lambda r: r["date"])
         return {"source": self._source_json(source["id"]), "readings": len(readings),
                 "tracks": latest["track_count"], "plays": latest["total_plays"]}
+
+    @staticmethod
+    def _library_mode(path: str, kind: str) -> str:
+        """"folder" or "file": which of them the exports at a path are."""
+        fmt = foobar2000 if kind == "foobar2000" else itunes_xml
+        if os.path.isdir(path):
+            if not fmt.scan_folder(path):
+                raise UserError("There are no foobar2000 statistics exports in that folder." if kind == "foobar2000"
+                                else "There are no library exports in that folder.")
+            return "folder"
+        if os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    header = f.read(16 * 1024)
+            except OSError as e:
+                raise UserError(f"Can't open that file: {e}") from e
+            if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
+                raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
+                                "Library → Playback Statistics → Export statistics.")
+            if kind != "foobar2000" and not itunes_xml.is_library_export(header):
+                raise UserError("That file isn't an iTunes or Apple Music library export.")
+            return "file"
+        raise UserError("Can't find that file or folder. Is the drive connected?")
 
     def _add_player(self, path: str) -> dict:
         root = rockbox.find_root(path)
@@ -432,8 +434,22 @@ class Api:
                 elif result.status == "listens":
                     listens += result.plays
                 elif result.status == "error":
-                    problems.append({"source": source["path"], "error": result.error})
+                    path = (self.store.source(source["id"]) or source)["path"]  # its drive can have moved
+                    problems.append({"source": path, "error": result.error,
+                                     "missing": source["mode"] in ("file", "folder") and not os.path.exists(path)})
         return {"new": new, "listens": listens, "problems": problems}
+
+    def move_library(self, source_id: int, path: str) -> dict:
+        """Go on with a library from another file or folder, with everything read from it before."""
+        source = self.store.source(int(source_id))
+        if source is None or source["mode"] not in ("file", "folder"):
+            raise UserError("That library is no longer set up.")
+        if self._library_mode(path, source["kind"]) != source["mode"]:
+            raise UserError(f"Choose a {source['mode']}, as before.")
+        if self.store.find_source(source["kind"], path) not in (None, source):
+            raise UserError("That one is connected already. You can remove this one.")
+        self.store.move_source(source["id"], path)
+        return {"source": self._source_json(source["id"])}
 
     # --- the drives the songs are on ---
 

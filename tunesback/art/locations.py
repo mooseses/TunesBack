@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM = platform.system()
 MOUNTS = "/proc/self/mounts"  # Linux: the drives and shares mounted now
+KIO_FUSE = re.compile(r"/.*/kio-fuse-[^/]+/([^/]+)/([^/]+)(/.+)")  # a path on a share that KDE shows
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +70,7 @@ def _linux_candidates(uri: FileUri) -> Iterator[str]:
         return
     share, rest = parts[0], parts[1:]
     share_l = share.casefold()
-    runtime = f"/run/user/{os.getuid()}"
+    runtime = runtime_dir()
 
     def under(base: str) -> str:
         return os.path.join(base, *rest)
@@ -85,22 +86,64 @@ def _linux_candidates(uri: FileUri) -> Iterator[str]:
     # Legacy GVFS location
     yield under(os.path.expanduser(f"~/.gvfs/{share} on {uri.host}"))
 
-    # KDE / kio-fuse: /run/user/<uid>/kio-fuse-XXXX/smb/<host>/<share>
-    for entry in _listdir(runtime):
-        if not entry.startswith("kio-fuse-"):
-            continue
-        smb = os.path.join(runtime, entry, "smb")
-        # Opened with your user name ("me@nas") as well as without: the latter may refuse every file.
-        for host in sorted(_listdir(smb), key=lambda host: "@" not in host):
-            for mounted_share in _listdir(os.path.join(smb, host)):
-                if mounted_share.casefold() == share_l:
-                    yield under(os.path.join(smb, host, mounted_share))
+    for host in _kde_hosts():
+        for mounted_share in _listdir(host):
+            if mounted_share.casefold() == share_l:
+                yield under(os.path.join(host, mounted_share))
 
     # Mounted by hand or by /etc/fstab
     for folder in _mounted_shares(share_l):
         yield under(folder)
     for base in ("/mnt", "/media", f"/media/{user()}", f"/run/media/{user()}"):
         yield os.path.join(base, *parts)
+
+
+def runtime_dir() -> str:
+    return f"/run/user/{os.getuid()}"
+
+
+def _kde_hosts(protocol: str = "smb") -> Iterator[str]:
+    """The computers whose shares KDE shows (kio-fuse): /run/user/<uid>/kio-fuse-XXXX/smb/<host>"""
+    for entry in _listdir(runtime_dir()):
+        if entry.startswith("kio-fuse-"):
+            hosts = os.path.join(runtime_dir(), entry, protocol)
+            # Opened with your user name ("me@nas") as well as without: the latter may refuse every file.
+            for host in sorted(_listdir(hosts), key=lambda host: "@" not in host):
+                yield os.path.join(hosts, host)
+
+
+def moved_to(path: str) -> Optional[str]:
+    """Where a path on a share is now: KDE shows shares in a folder with a new name at each login."""
+    def name(host: str) -> str:
+        return host.rpartition("@")[2].casefold().removesuffix(".local")
+
+    old = KIO_FUSE.fullmatch(path)
+    if old is None:
+        return None
+    protocol, computer, rest = old.groups()
+    for host in _kde_hosts(protocol):
+        now = host + rest
+        if name(os.path.basename(host)) == name(computer) and os.path.exists(now):
+            return now
+    return None
+
+
+def is_stand_in(path: str) -> bool:
+    """Whether it's what a Flatpak is given for a file or folder you chose outside its sandbox. It's
+    lost for good once the drive is connected again: only you can give it anew."""
+    return SYSTEM == "Linux" and path.startswith(("/run/flatpak/doc/", f"{runtime_dir()}/doc/"))
+
+
+def real_path(path: str) -> str:
+    """Where a stand-in's file or folder really is, if TunesBack can open it there too."""
+    if is_stand_in(path):
+        try:
+            real = os.fsdecode(os.getxattr(path, "user.document-portal.host-path").rstrip(b"\0"))
+        except OSError:
+            return path
+        if os.path.exists(real):
+            return real
+    return path
 
 
 def _mounted_shares(share: str) -> Iterator[str]:

@@ -1,5 +1,7 @@
 """Noticing that the drive a library's songs are on isn't connected, and connecting it."""
 import contextlib
+import os
+import shutil
 import urllib.parse
 from datetime import datetime
 
@@ -297,3 +299,125 @@ def test_a_share_nothing_here_can_open(api, desktop, monkeypatch):
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "sway")
     error = api.call("connect_drive", {"drive": SHARE})["error"]
     assert "smb://HomeNAS.local/My%20Music" in error and "sign in" in error
+
+
+# --- a library that's on the drive itself ---
+
+@pytest.fixture
+def exports(tmp_path, library, monkeypatch):
+    """The folder of two exports on a share that KDE shows."""
+    run = tmp_path / "run"
+    where = run / "kio-fuse-AbCd/smb/homenas.local/My Music/Exports"
+    where.mkdir(parents=True)
+    for year in (2024, 2025):
+        library(f"run/kio-fuse-AbCd/smb/homenas.local/My Music/Exports/{year}.xml",
+                [track(1, "Airbag", plays=year, Location=NAS_SONG)], datetime(year, 1, 1))
+    monkeypatch.setattr(locations, "SYSTEM", "Linux")
+    monkeypatch.setattr(locations, "runtime_dir", lambda: str(run))
+    return where
+
+
+def _new_login(exports):
+    """KDE shows the share in another folder from now on, here with your user name in it. Returns the exports'."""
+    share, run = exports.parents[0], exports.parents[4]
+    now = run / "kio-fuse-EfGh/smb/me@homenas.local"
+    now.mkdir(parents=True)
+    share.rename(now / share.name)
+    shutil.rmtree(run / "kio-fuse-AbCd")
+    return now / share.name / exports.name
+
+
+def _readings(api):
+    return [(r["date"][:4], r["total_plays"]) for r in api.call("library", {})["readings"]]
+
+
+def test_a_library_on_a_share_is_followed_when_kde_moves_it(api, exports):
+    """KDE shows a share in a folder with a new name each time you log in."""
+    source = api.call("add_library", {"path": str(exports)})["source"]
+    now = _new_login(exports)
+    assert api.call("refresh_readings", {}) == {"new": 0, "listens": 0, "problems": []}  # nothing read twice
+    after = api.call("library", {})
+    assert [(s["id"], s["path"]) for s in after["sources"]] == [(source["id"], str(now))]
+    assert _readings(api) == [("2024", 2024), ("2025", 2025)]
+
+
+def test_one_export_on_a_share_is_followed_too(api, exports):
+    api.call("add_library", {"path": str(exports / "2025.xml")})
+    now = _new_login(exports)
+    assert api.call("refresh_readings", {})["problems"] == []
+    assert api.call("library", {})["sources"][0]["path"] == str(now / "2025.xml")
+    assert len(_readings(api)) == 1
+
+
+def test_a_library_added_again_after_the_move_stays_as_it_is(api, exports):
+    old = api.call("add_library", {"path": str(exports)})["source"]
+    now = str(_new_login(exports))
+    new = api.call("add_library", {"path": now})["source"]
+    problem, = api.call("refresh_readings", {})["problems"]
+    assert "Can't reach" in problem["error"]
+    assert "connected already" in api.call("move_library", {"source_id": old["id"], "path": now})["error"]
+    assert [s["path"] for s in api.call("library", {})["sources"]] == [str(exports), now] and new["id"] != old["id"]
+
+
+def test_a_share_that_isnt_connected_yet_is_still_out_of_reach(api, exports):
+    api.call("add_library", {"path": str(exports)})
+    shutil.rmtree(_new_login(exports).parents[1])
+    problem, = api.call("refresh_readings", {})["problems"]
+    assert "Is the drive connected?" in problem["error"] and problem["missing"]
+    assert len(_readings(api)) == 2
+
+
+# --- Flatpak: a chosen folder comes as a stand-in, which only lasts as long as its drive stays put ---
+
+@pytest.fixture
+def stand_in(tmp_path, monkeypatch):
+    """stand_in(folder): the path the Flatpak is given for it."""
+    real = {}
+    monkeypatch.setattr(locations, "SYSTEM", "Linux")
+    monkeypatch.setattr(locations, "runtime_dir", lambda: str(tmp_path / "run"))
+    def getxattr(path, name):
+        assert name == "user.document-portal.host-path"
+        for given, folder in real.items():
+            if str(path).startswith(given) and os.path.exists(path):
+                return (folder + str(path)[len(given):]).encode()
+        raise OSError("No data available")
+    monkeypatch.setattr(locations.os, "getxattr", getxattr, raising=False)
+
+    def make(folder, host_path=None):
+        given = tmp_path / "run/doc" / f"{len(real):04x}" / folder.name
+        given.parent.mkdir(parents=True)
+        given.symlink_to(folder)
+        real[str(given)] = host_path or str(folder)
+        return given
+    return make
+
+
+def test_the_flatpak_keeps_the_real_folder_when_it_can_open_it(exports, stand_in):
+    assert locations.real_path(str(stand_in(exports))) == str(exports)
+    assert locations.real_path(str(exports)) == str(exports)
+
+
+def test_the_flatpak_keeps_the_stand_in_when_it_cant(exports, stand_in):
+    given = str(stand_in(exports, "/run/user/1000/kio-fuse-AbCd/smb/homenas.local/My Music/Exports"))
+    assert locations.real_path(given) == given
+
+
+def test_a_lost_stand_in_is_chosen_again_and_keeps_its_readings(api, exports, stand_in):
+    host = "/run/user/1000/kio-fuse-{}/smb/homenas.local/My Music/Exports"
+    given = stand_in(exports, host.format("AbCd"))
+    source = api.call("add_library", {"path": str(given)})["source"]
+    now = _new_login(exports)
+    problem, = api.call("refresh_readings", {})["problems"]
+    assert problem["missing"] and "Choose it again" in problem["error"] and str(given) not in problem["error"]
+
+    again = str(stand_in(now, host.format("EfGh")))
+    assert api.call("move_library", {"source_id": source["id"], "path": again})["source"]["path"] == again
+    assert api.call("refresh_readings", {}) == {"new": 0, "listens": 0, "problems": []}
+    assert _readings(api) == [("2024", 2024), ("2025", 2025)]
+
+
+def test_the_folder_chosen_again_must_have_exports(api, exports, tmp_path):
+    source = api.call("add_library", {"path": str(exports)})["source"]
+    (tmp_path / "empty").mkdir()
+    assert "no library exports" in api.call("move_library", {"source_id": source["id"], "path": str(tmp_path / "empty")})["error"]
+    assert api.call("library", {})["sources"][0]["path"] == str(exports)

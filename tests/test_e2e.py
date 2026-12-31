@@ -892,6 +892,29 @@ def test_plays_from_outside_the_period_are_marked(browser, tmp_path, until, says
         page.context.close()
 
 
+def test_a_library_that_isnt_where_it_was(browser, tmp_path):
+    expect = sync_api.expect
+    exports, home, moved = tmp_path / "exports", tmp_path / "home", tmp_path / "moved"
+    exports.mkdir()
+    home.mkdir()
+    for month in (3, 4):
+        write_library(exports / f"{month}.xml", [track(1, "Airbag", plays=10 * month)], datetime(2024, month, 15))
+    with running(home, "--exports", str(exports)) as (url, _):
+        exports.rename(moved)
+        page = open_page(browser, url)
+        page.locator('.nav-item[data-view="services"]').click()
+        problem = page.locator(".service-error")
+        expect(problem).to_contain_text(f"Can't reach {exports}")
+        page.shot("services-choose-again")
+        page.route("**/api/pick_folder", lambda route: route.fulfill(json={"path": str(moved)}))
+        problem.get_by_role("button", name="Choose again").click()
+        expect(page.locator(".status-pill")).to_have_text("Up to date")
+        expect(page.locator(".service-name .muted")).to_have_text(str(moved))
+        expect(page.locator(".service-stat", has_text="Readings").locator("b")).to_have_text("2")
+        assert not page.problems, page.problems
+        page.context.close()
+
+
 def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
     expect = sync_api.expect
     with running(tmp_path, "--nas") as (url, info):

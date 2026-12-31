@@ -24,7 +24,7 @@ export async function refresh({ quiet = false } = {}) {
     if (!quiet) toast(result.error, { error: true });
     return result;
   }
-  state.readProblems = new Map(result.problems.map((p) => [p.source, p.error]));
+  state.readProblems = new Map(result.problems.map((p) => [p.source, p]));
   for (const problem of result.problems) toast(problem.error, { error: true, timeout: 6000 });
   if (result.listens) result.newListens = result.listens;
   if (!quiet && state.sources.some((s) => s.mode === "account")) {

@@ -101,6 +101,16 @@ function privacyCard() {
         " · ", h("button.link-button", { type: "button", onclick: openPrivacy }, "TunesBack's privacy policy"))));
 }
 
+/** The library's file or folder is somewhere else now: go on with it from there. */
+async function chooseAgain(source) {
+  const picked = await call(source.mode === "file" ? "pick_file" : "pick_folder", source.mode === "file" ? { kind: source.kind } : {});
+  if (!picked.path) return;
+  const result = await call("move_library", { source_id: source.id, path: picked.path });
+  if (result.error) return toast(result.error, { error: true });
+  await refresh();
+  renderApp();
+}
+
 /** A library or a player: what's in it, and whether TunesBack could read it. */
 function libraryCard(source) {
   const problem = state.readProblems.get(source.path);
@@ -117,7 +127,8 @@ function libraryCard(source) {
       h("div.service-actions",
         h("button.btn", { onclick: () => refresh().then(() => renderApp()) }, icon("refresh"), "Read now"),
         h("button.btn.btn-ghost", { onclick: () => removeLibrary(source) }, "Remove"))),
-    problem && h("div.service-error", icon("info"), h("span", problem)),
+    problem && h("div.service-error", icon("info"), h("span", problem.error),
+      problem.missing && h("button.btn", { onclick: () => chooseAgain(source) }, "Choose again")),
     h("div.service-stats", source.counter
       ? [stat("Songs", number(newest?.track_count || 0)),
         stat("Plays", number(newest?.total_plays || 0)),

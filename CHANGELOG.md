@@ -2,6 +2,19 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0b5
+
+**TunesBack 2.0 Beta 5.** Libraries on a network drive. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+### Fixed
+
+- **A library on a network drive keeps working after you log in again on KDE.** KDE gives the drive a new address at each login, and TunesBack kept looking at the old one. It now follows the drive, and reads the library as soon as you've connected it.
+- **In the Flatpak**, a library on a network drive or a USB drive could show "Couldn't be read" for good. Where the Flatpak is allowed to open the drive itself, it now remembers the real folder. Where it isn't (network drives on KDE), TunesBack says so and has a *Choose again* button that keeps your readings. The AppImage doesn't have that limit.
+
+### Changed
+
+- The Flatpak uses the current Freedesktop runtime, 26.08. The one it used before no longer gets fixes.
+
 ## 2.0.0b4
 
 **TunesBack 2.0 Beta 4.** Plex, and a way in for every other music app. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).

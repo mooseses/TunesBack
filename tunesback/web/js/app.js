@@ -30,7 +30,7 @@ export const state = {
   settings: {},
   sources: [],
   readings: [],
-  readProblems: new Map(), // a library's path -> why it couldn't be read last time
+  readProblems: new Map(), // a library's path -> why it couldn't be read last time: {error, missing}
   openSetup: (options) => openSetup(options),
   startId: undefined, // for a library on its own, the readings to recap between (null: from the beginning)
   endId: undefined,
@@ -487,6 +487,7 @@ async function init() {
   remindAboutDrives(() => {
     state.deck = null; // draw the cards again, with covers
     render();
+    if (state.readProblems.size) setup.refresh({ quiet: true }).then(() => state.view === "services" && render()); // a library can be on it too
   });
   syncInBackground();
   checkUpdatesInBackground();

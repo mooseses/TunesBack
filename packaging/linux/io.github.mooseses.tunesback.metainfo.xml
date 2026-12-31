@@ -24,6 +24,11 @@
     <binary>tunesback</binary>
   </provides>
   <releases>
+    <release version="2.0.0~beta5" date="2026-12-31" type="development">
+      <description>
+        <p>Libraries on a network drive keep working after you log in again.</p>
+      </description>
+    </release>
     <release version="2.0.0~beta4" date="2026-12-31" type="development">
       <description>
         <p>Plex as a source, any other music app from the file it keeps, and Rockbox players found as you plug them in.</p>
