@@ -16,7 +16,7 @@ Each release's section here becomes its notes on GitHub (`packaging/release_note
 
 ### Changed
 
-- **Plays from different sources add up**, and a play that several of them noted counts once. TunesBack used to ask whether your sources "record the same listening" and, unless you changed it, only counted each song from the source with the most plays: with iTunes and Plex, for example, the plays of one of them went missing. Now it works that out by itself, and asks one thing only when it can't know: whether iTunes or foobar2000 sends its plays to Last.fm or ListenBrainz. Recaps of several sources can show more plays than before.
+- **Plays from different sources add up**, and a play that several of them noted counts once. TunesBack used to ask whether your sources "record the same listening" and, unless you changed it, only counted each song from the source with the most plays: with iTunes and Spotify, for example, the plays of one of them went missing. Now it works that out by itself, and asks one thing only when it can't know: whether iTunes or foobar2000 sends its plays to Last.fm or ListenBrainz. Recaps of several sources can show more plays than before.
 - **Listening age is about everything you've ever played**, in all of your sources, instead of the recap's period. Yours may change.
 - **The Listening age page is simpler, with a new animation:** your music rises by release year, the five years you play most light up, and there's your age, with one sentence on why. It plays once, and TunesBack remembers the result; *Replay* shows it again. How it's calculated is folded underneath.
 - **The Library page is new:** one timeline of your sources with the recap to make from them. Reading, syncing and removing them is on the Services page.

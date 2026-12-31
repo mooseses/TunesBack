@@ -14,7 +14,7 @@ export const POLICIES = {
   plex: { name: "Plex", url: "https://www.plex.tv/about/privacy-legal/" },
   github: { name: "GitHub", url: "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" },
 };
-const EFFECTIVE = "December 30, 2026";
+const EFFECTIVE = "December 31, 2026";
 
 /** A link that opens in the system browser (the desktop window can't navigate away). */
 export function externalLink(url, ...children) {
