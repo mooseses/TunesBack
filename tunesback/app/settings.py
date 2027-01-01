@@ -89,6 +89,13 @@ def log_dir() -> Path:
     return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / APP_NAME / "logs"
 
 
+def where_it_is(folder: Path, file: str = "tunesback") -> Path:
+    """Where a folder's files really are. Windows keeps what the Microsoft Store's version writes in a
+    folder of its own, and shows it in the usual place to TunesBack alone; other programs, such as
+    the file manager, need the real one."""
+    return Path(os.path.realpath(folder / file)).parent if platform.system() == "Windows" else folder
+
+
 def data_dir() -> Path:
     """Where TunesBack keeps its library readings."""
     system = platform.system()

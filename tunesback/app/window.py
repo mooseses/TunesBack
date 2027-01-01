@@ -23,7 +23,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Optional
 
-from .. import APP_NAME
+from .. import APP_NAME, updates
 from ..art.locations import real_path
 from .menu import SEPARATOR, menu_for, menu_json
 
@@ -394,7 +394,7 @@ class DesktopWindow:
             "platform": SYSTEM,
             "backend": self._backend,
             "menu": self._menu_mode,
-            "menu_spec": menu_json(SYSTEM),
+            "menu_spec": menu_json(SYSTEM, updates.from_store()),
             "maximized": self._maximized,
             "sidebar": "native" if self._chrome is not None and self._chrome.native_sidebar else "html",
             "material": self._material,

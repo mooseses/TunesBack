@@ -15,7 +15,7 @@ class Item:
     label: str
     shortcut: Optional[str] = None
     group: Optional[str] = None  # radio group whose value this item selects, e.g. "unit"
-    exclude: tuple[str, ...] = ()  # platforms where the item is left out
+    exclude: tuple[str, ...] = ()  # where the item is left out: platforms, or "store" for the Microsoft Store's version
 
 
 SEPARATOR = None
@@ -60,14 +60,15 @@ MENU: list[tuple[str, list[Entry]]] = [
         Item("open_logs", "Open Log Folder"),
         Item("website", "TunesBack on GitHub"),
         SEPARATOR,
-        Item("check_updates", "Check for Updates…"),
+        Item("check_updates", "Check for Updates…", exclude=("store",)),  # the Store does that
         Item("about", "About TunesBack"),
     ]),
 ]
 
 
-def menu_for(platform: str) -> list[tuple[str, list[Entry]]]:
+def menu_for(platform: str, from_store: bool = False) -> list[tuple[str, list[Entry]]]:
     """The menu with platform-specific items removed and no doubled separators."""
+    here = {platform, "store"} if from_store else {platform}
     result = []
     for title, entries in MENU:
         kept: list[Entry] = []
@@ -75,7 +76,7 @@ def menu_for(platform: str) -> list[tuple[str, list[Entry]]]:
             if entry is SEPARATOR:
                 if kept and kept[-1] is not SEPARATOR:
                     kept.append(SEPARATOR)
-            elif platform not in entry.exclude:
+            elif not here.intersection(entry.exclude):
                 kept.append(entry)
         while kept and kept[-1] is SEPARATOR:
             kept.pop()
@@ -83,10 +84,10 @@ def menu_for(platform: str) -> list[tuple[str, list[Entry]]]:
     return result
 
 
-def menu_json(platform: str) -> list[dict]:
+def menu_json(platform: str, from_store: bool = False) -> list[dict]:
     return [
         {"title": title, "items": [None if e is SEPARATOR else
                                    {"command": e.command, "label": e.label, "shortcut": e.shortcut, "group": e.group}
                                    for e in entries]}
-        for title, entries in menu_for(platform)
+        for title, entries in menu_for(platform, from_store)
     ]

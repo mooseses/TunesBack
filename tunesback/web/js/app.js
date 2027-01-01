@@ -275,8 +275,8 @@ export function openSettings() {
           onchange: (e) => { saveSettings({ title_bar_menu: e.target.checked }); setTitleBarMenu(e.target.checked); } })),
       toggle("show_art", "Album artwork in lists", "Read from your music files. Can be slow on network drives."),
       toggle("sync_on_launch", "Check for new listens on start-up", "Fetches from Last.fm and ListenBrainz each time TunesBack opens."),
-      toggle("update_check", "Check for updates automatically", "Asks GitHub once a day whether there's a newer TunesBack. Like any website, GitHub sees your IP address."),
-      h("label.switch.setting",
+      !state.info.from_store && toggle("update_check", "Check for updates automatically", "Asks GitHub once a day whether there's a newer TunesBack. Like any website, GitHub sees your IP address."),
+      !state.info.from_store && h("label.switch.setting", // neither: the Microsoft Store updates its own version
         h("div", h("div", { style: { fontWeight: 600 } }, "Get beta versions"),
           h("div.desc", "Offers test versions with the newest features before they're finished, as well as releases.")),
         h("input", { type: "checkbox", role: "switch", checked: s.update_betas ?? !!state.info.prerelease,
