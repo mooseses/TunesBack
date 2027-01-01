@@ -34,7 +34,7 @@ function page(age) {
   const stage = h("div.age-stage",
     h("div.card.age-hero",
       h("div.age-head",
-        h("div.age-ask",
+        h("div.age-intro",
           h("h2", "What era is your music from?"),
           h("p.muted", "TunesBack finds the five years of music you play most, and works out how old you'd be if you were 18 back then."),
           h("button.btn.btn-primary.btn-large", { type: "button", "data-autofocus": true, onclick: calculate }, "Calculate", icon("arrow"))),

@@ -33,7 +33,9 @@ def test_parse_rejects_other_schemes():
 def test_windows_paths(monkeypatch):
     monkeypatch.setattr(locations, "SYSTEM", "Windows")
     assert locations._local_path(parse_file_uri("file://localhost/C:/My%20Music/a.mp3")) == "C:\\My Music\\a.mp3"
-    assert next(locations._windows_candidates(parse_file_uri("file://nas/share/x/a.mp3"))) == "\\\\nas\\share\\x\\a.mp3"
+    monkeypatch.setattr(locations, "_windows_drives", lambda: ["T:"])
+    assert list(locations._windows_candidates(parse_file_uri("file://nas/share/x/a.mp3"))) == [
+        "T:\\share\\x\\a.mp3", "T:\\x\\a.mp3", "\\\\nas\\share\\x\\a.mp3"]
 
 
 def test_resolve_local_file_with_special_characters(tmp_path):

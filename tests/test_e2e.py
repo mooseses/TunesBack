@@ -237,6 +237,33 @@ def test_tiles_look_the_same_while_editing(page, size):
     assert not page.problems, page.problems
 
 
+@pytest.mark.parametrize("calculated, says", [(False, "What era is your music from?"), (True, "Show your listening age on the Overview?")])
+def test_the_listening_age_waits_in_its_tile(page, calculated, says):
+    """Until it's worked out, and then until you've said whether it's shown there."""
+    page.locator('.nav-item[data-view="overview"]').click()
+    before = page.evaluate("""async (calculated) => {
+      const { state, render } = await import("/js/app.js");
+      const { overview_tiles, age_calculated, age_overview } = state.settings;
+      Object.assign(state.settings, { overview_tiles: null, age_calculated: calculated, age_overview: null });
+      render();
+      return { overview_tiles, age_calculated, age_overview };
+    }""", calculated)
+    tile = page.locator('#content .w[data-id="age"]')
+    sync_api.expect(tile.get_by_text(says)).to_be_visible()
+    box, grid = tile.bounding_box(), page.locator("#content .widgets").bounding_box()
+    others = [tile.bounding_box() for tile in page.locator('#content .w:not([data-id="age"])').all()]
+    page.evaluate("""async (before) => {
+      const { state, render } = await import("/js/app.js");
+      Object.assign(state.settings, before);
+      render();
+    }""", before)
+    assert box["x"] >= grid["x"] and box["y"] > grid["y"] + 200, "further down in the grid"
+    assert (box["width"], box["height"]) in {(other["width"], other["height"]) for other in others}, "as big as its size says"
+    assert not any(box["x"] < o["x"] + o["width"] and o["x"] < box["x"] + box["width"]
+                   and box["y"] < o["y"] + o["height"] and o["y"] < box["y"] + box["height"] for o in others), "over no other tile"
+    assert not page.problems, page.problems
+
+
 def test_widget_previews_show_one_text(page):
     page.locator('.nav-item[data-view="overview"]').click()
     page.get_by_role("button", name="Customize").click()

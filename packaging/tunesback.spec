@@ -66,6 +66,14 @@ exe = EXE(
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="TunesBack")
 
+if sys.platform == "win32":
+    # .NET draws the window. It refuses libraries that are marked as coming from the internet, as Windows marks
+    # everything unzipped from a download (the portable version), unless this file next to the program allows it.
+    (Path(DISTPATH) / "TunesBack" / "tunesback.exe.config").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<configuration>\n  <runtime>\n    <loadFromRemoteSources enabled=\"true\"/>\n  </runtime>\n</configuration>\n",
+        encoding="utf-8")
+
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,

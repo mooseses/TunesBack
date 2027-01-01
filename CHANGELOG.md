@@ -2,6 +2,18 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0rc2
+
+**TunesBack 2.0 Release Candidate 2.** Fixes for what turned up in the first one, two of them for Windows. If nothing serious turns up now, this becomes 2.0. Please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+### Fixed
+
+- **Windows: the portable version opens its own window.** Unzipped from a download, it could open in your web browser instead, because Windows marks such files as coming from the internet and .NET, which draws the window, refused them.
+- **Windows: songs on a drive with a letter of its own are found**, such as a network share that Windows shows as `T:`. TunesBack only looked at the share's network address, so it said that the drive wasn't connected, and album covers were missing.
+- **The Overview's listening age is back in its tile.** While it asked whether to show your age there, it sat in the top left corner of the window.
+- **The Overview's bar charts are to scale:** release decades, time of day, day of the week and month by month. Their tallest bars were squeezed to about the same height.
+- **TunesBack's icon on Wrapped cards** no longer has a thin black edge around its corners.
+
 ## 2.0.0rc1
 
 **TunesBack 2.0 Release Candidate 1.** Music on a network drive, also in the Flatpak on KDE, and Wrapped cards with options. The betas end here: if nothing serious turns up, this becomes 2.0. Please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).

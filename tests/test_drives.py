@@ -1,7 +1,9 @@
 """Noticing that the drive a library's songs are on isn't connected, and connecting it."""
 import contextlib
 import os
+import platform
 import shutil
+import subprocess
 import urllib.parse
 from datetime import datetime
 
@@ -30,6 +32,7 @@ def computer(monkeypatch, tmp_path):
     def make(system="Linux", folders=None, mounts=""):
         monkeypatch.setattr(locations, "SYSTEM", system)
         monkeypatch.setattr(locations, "_listdir", lambda path: (folders or {}).get(path, []))
+        monkeypatch.setattr(locations, "_windows_drives", lambda: ["C:"])
         monkeypatch.setattr(locations, "MOUNTS", str(tmp_path / "mounts"))
         monkeypatch.setattr(locations.os, "getuid", lambda: 1000, raising=False)
         monkeypatch.setenv("USER", "me")
@@ -88,6 +91,45 @@ def test_other_drives(computer, system, song, folder, name):
     assert [d.name for d in drives.missing([song])] == [name]
     computer(system, {folder: ["Album"]})
     assert drives.missing([song]) == []
+
+
+@pytest.mark.parametrize("song, file", [
+    (NAS_SONG, "T:\\Music\\Radiohead\\01 Airbag.m4a"),  # the share itself
+    (NAS_SONG, "T:\\Radiohead\\01 Airbag.m4a"),  # a folder on it
+    (NAS_SONG, "T:\\My Music\\Music\\Radiohead\\01 Airbag.m4a"),  # all of the computer's shares
+    ("file://localhost/E:/Music/Radiohead/01%20Airbag.m4a", "T:\\Music\\Radiohead\\01 Airbag.m4a"),  # had another letter
+    ("file:///Volumes/My%20Music/Music/Radiohead/01%20Airbag.m4a", "T:\\Music\\Radiohead\\01 Airbag.m4a"),  # from a Mac
+])
+def test_a_drive_windows_shows_under_any_letter_is_found(computer, monkeypatch, song, file):
+    computer("Windows")
+    monkeypatch.setattr(locations, "_windows_drives", lambda: ["C:", "T:"])
+    monkeypatch.setattr(shares, "exists", lambda path: path == file)
+    assert locations.resolve_location(song) == file
+    assert drives.missing([song] * 20) == []
+
+
+def test_a_drive_that_windows_doesnt_show_is_missing(computer, monkeypatch):
+    computer("Windows")
+    monkeypatch.setattr(locations, "_windows_drives", lambda: ["C:", "T:"])
+    monkeypatch.setattr(shares, "exists", lambda path: path == "T:\\01 Airbag.m4a")  # a name alone says too little
+    assert locations.resolve_location(NAS_SONG) is None
+    assert drives.missing([NAS_SONG] * 20) == [NAS]
+
+
+@pytest.mark.skipif(platform.system() != "Windows", reason="needs Windows")
+def test_a_share_with_a_letter_on_windows_itself(tmp_path):
+    song = tmp_path / "Music" / "Radiohead" / "01 Airbag.m4a"
+    song.parent.mkdir(parents=True)
+    song.write_bytes(b"")
+    assert drives.missing([NAS_SONG]) == [NAS]
+    share = f"\\\\localhost\\{tmp_path.drive[0]}${str(tmp_path)[2:]}"
+    subprocess.run(["net", "use", "T:", share], check=True)
+    try:
+        assert "T:" in locations._windows_drives()
+        assert locations.resolve_location(NAS_SONG) == "T:\\Music\\Radiohead\\01 Airbag.m4a"
+        assert drives.missing([NAS_SONG]) == []
+    finally:
+        subprocess.run(["net", "use", "T:", "/delete", "/y"], check=True)
 
 
 @pytest.mark.parametrize("system, song", [

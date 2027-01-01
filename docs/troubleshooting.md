@@ -4,7 +4,7 @@
 
 TunesBack reads the artwork that is embedded in your music files, as well as a file named `cover.jpg`, `folder.jpg` or `front.jpg` in the same folder. Artwork that iTunes downloaded with "Get Album Art" is stored in a separate location, which TunesBack does not read.
 
-Files on a network drive require an active connection, and TunesBack shows the necessary steps. Paths are converted between systems, including UNC paths on Windows, GVFS and KIO mounts on Linux, and `/Volumes` on macOS.
+Files on a network drive require an active connection, and TunesBack shows the necessary steps. Paths are converted between systems, including network shares on Windows with or without a drive letter, GVFS and KIO mounts on Linux, and `/Volumes` on macOS.
 
 ## Other problems
 
