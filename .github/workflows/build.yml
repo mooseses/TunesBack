@@ -323,6 +323,13 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 ./out/*.AppImage --version
           sudo apt-get remove -y tunesback
 
+      # Not every system has it, and the AppImage and the tarball can't ask for it. They bring their own.
+      - name: Smoke test without libxkbcommon-x11 (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo dpkg --remove --force-depends libxkbcommon-x11-0
+          packaging/smoke/linux.sh dist/TunesBack/tunesback
+
       # One download per file (named after it), so nobody has to fetch every package at once.
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'macos'

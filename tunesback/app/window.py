@@ -11,6 +11,7 @@ Everywhere else the interface draws the same menu inside its title bar.
 """
 from __future__ import annotations
 
+import ctypes
 import functools
 import json
 import logging
@@ -72,6 +73,27 @@ def prepare_qt_sandbox() -> None:
         restricted = False
     if restricted or os.geteuid() == 0 or Path("/.flatpak-info").exists():
         os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+
+
+def prepare_keyboard_libraries() -> None:
+    """Let the Linux downloads open a window on a system without libxkbcommon-x11.
+
+    Qt needs it on X11, and not every system has it. It and libxkbcommon only work together in the
+    same version, so the system's pair is used if it's complete, and else the spare pair the
+    downloads bring (packaging/tunesback.spec). Once loaded, Qt uses the same ones, so this comes
+    before anything of Qt.
+    """
+    if SYSTEM != "linux" or not getattr(sys, "frozen", False):
+        return
+    spare = os.path.join(getattr(sys, "_MEIPASS", ""), "spare")
+    try:
+        ctypes.CDLL("libxkbcommon-x11.so.0")
+    except OSError:
+        try:
+            for name in ("libxkbcommon.so.0", "libxkbcommon-x11.so.0"):
+                ctypes.CDLL(os.path.join(spare, name))
+        except OSError as e:
+            log.warning("No keyboard libraries: %s", e)
 
 
 def prepare_file_dialogs() -> None:
