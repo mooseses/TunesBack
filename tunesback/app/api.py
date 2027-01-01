@@ -884,9 +884,10 @@ class Api:
         `version` is part of the cards' addresses (the browser keeps images by address): it changes
         when anything they show does.
         """
-        if deck is not None:
-            self.settings.update({"cards": normalize(deck)})
-        deck = normalize(self.settings["cards"])
+        changed = deck is not None
+        deck = normalize(deck if changed else self.settings["cards"])
+        if changed:
+            self.settings.update({"cards": deck})
         data, key = self._data_for_cards(rank_by)
         return {
             "deck": deck,
@@ -894,14 +895,16 @@ class Api:
             "period": data.period,
             "cover_swatch": resolve_theme("cover", data).swatch,
             "cards": [{"type": c.type, "name": CARD_TYPES[c.type].name, "layout": c.layout,
-                       "layout_name": CARD_TYPES[c.type].layouts[c.layout].name, "theme": c.theme, "hidden": c.hidden}
+                       "layout_name": CARD_TYPES[c.type].layouts[c.layout].name, "theme": c.theme, "hidden": c.hidden,
+                       "options": dict(c.options)}
                       for c in plan(data, deck)],
         }
 
     def card_image(self, card_type: str, layout: str, theme: str, fmt: str, size: str, seed: int = 0,
-                   rank_by: Optional[str] = None, sample: Optional[str] = None) -> Optional[bytes]:
-        """One card as a JPEG (for the gallery, the editor or a download). `sample` draws
-        made-up data instead of the recap (the Dev space's card lab)."""
+                   rank_by: Optional[str] = None, sample: Optional[str] = None,
+                   options: Optional[dict] = None) -> Optional[bytes]:
+        """One card as a JPEG (for the gallery, the editor or a download), with what was chosen of the
+        layout's `options`. `sample` draws made-up data instead of the recap (the Dev space's card lab)."""
         if (card_type not in CARD_TYPES or layout not in CARD_TYPES[card_type].layouts
                 or theme not in ("cover", *THEMES) or fmt not in FORMATS or size not in self.SIZES):
             return None
@@ -911,13 +914,14 @@ class Api:
             data, key = self._data_for_cards(rank_by)
         if not CARD_TYPES[card_type].applies(data):
             return None
-        cache_key = (key, card_type, layout, theme, fmt, size, seed)
+        choice = CardChoice(card_type, layout, theme, options=CARD_TYPES[card_type].layouts[layout].changed(options or {}))
+        cache_key = (key, choice, fmt, size, seed)
         with self._card_lock:
             if cache_key in self._card_cache:
                 self._card_cache.move_to_end(cache_key)
                 return self._card_cache[cache_key]
         started = time.perf_counter()
-        image = draw(CardChoice(card_type, layout, theme), data, fmt, self.SIZES[size], seed)
+        image = draw(choice, data, fmt, self.SIZES[size], seed)
         self._render_times.append({"card": f"{card_type} · {layout} · {theme}", "format": fmt, "size": size,
                                    "ms": round((time.perf_counter() - started) * 1000)})
         buf = BytesIO()
@@ -951,7 +955,8 @@ class Api:
                 return {"saved": 0, "cancelled": True}
         os.makedirs(folder, exist_ok=True)
         for choice in chosen:
-            jpeg = self.card_image(choice.type, choice.layout, choice.theme, deck["format"], "full", deck["seed"], rank_by)
+            jpeg = self.card_image(choice.type, choice.layout, choice.theme, deck["format"], "full", deck["seed"], rank_by,
+                                   options=dict(choice.options))
             with open(os.path.join(folder, self.card_filename(choice.type)), "wb") as f:
                 f.write(jpeg)
         return {"saved": len(chosen), "folder": folder}

@@ -120,7 +120,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, body, content_type)
 
     def _card(self, url) -> None:
-        """GET /api/card/<type>/<layout>/<theme>/<format>/<size>.jpg?s=<seed>&token=...[&download=1]"""
+        """GET /api/card/<type>/<layout>/<theme>/<format>/<size>.jpg?s=<seed>&token=...[&o=<option>:<value>,...][&download=1]"""
         query = parse_qs(url.query)
         if not secrets.compare_digest(query.get("token", [""])[0], self.server.token):
             return self._send(HTTPStatus.FORBIDDEN, b"Forbidden", "text/plain")
@@ -130,7 +130,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             seed = int(query.get("s", ["0"])[0])
             data = self.server.api.card_image(*parts, seed=seed, rank_by=query.get("r", [None])[0],
-                                              sample=query.get("sample", [None])[0])
+                                              sample=query.get("sample", [None])[0],
+                                              options=dict(o.split(":", 1) for o in query.get("o", [""])[0].split(",") if o))
         except UserError as e:
             return self._send(HTTPStatus.CONFLICT, str(e).encode(), "text/plain")
         except ValueError:

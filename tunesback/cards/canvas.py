@@ -301,7 +301,8 @@ class Canvas:
                 png = resvg_py.svg_to_bytes(svg_string=self.svg(layer), width=size[0], height=size[1],
                                             skip_system_fonts=True, font_files=files)
                 svg_layer = Image.open(BytesIO(png))
-                svg_layer.load()
+                if svg_layer.size != size:  # it keeps the exact proportions, which can round to another pixel
+                    svg_layer = svg_layer.resize(size, Image.BICUBIC)
                 image = Image.alpha_composite(image, svg_layer.convert("RGBA"))
         return image.convert("RGB")
 

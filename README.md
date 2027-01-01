@@ -79,7 +79,7 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
   <img src="./docs/screenshots/wrapped.jpg" alt="The Wrapped view with a deck of cards" width="100%">
 </p>
 
-- Story (1080 × 1920) or square (1080 × 1080) images of your top songs, #1 song, top albums, top artists,
+- Story (1080 × 1920), portrait (1080 × 1350) or landscape (1440 × 1080) images of your top songs, #1 song, top albums, top artists,
   genres, minutes listened, a summary and, with listening dates, the listening clock, your year in months,
   your streak and discoveries.
 - Each card has two or three **layouts** (a list, a spotlight, a receipt, a vinyl record, a calendar…) and nine

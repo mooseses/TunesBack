@@ -2,20 +2,22 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from PIL import Image
 
 from ..canvas import Canvas
 from ..data import CardData, Item
 from ..fonts import FontSpec
-from ..text import Block, Style, fit
+from ..text import Block, Style, fit, fit_all
 from ..themes import MONO, Theme
 
-FORMATS = {"story": (1080, 1920), "square": (1080, 1080)}
+# For posts: 4:5 fills the most of a phone's feed, and 4:3 is the shape of the thumbnails that feeds make of a post's
+# image, so nothing of it is cut off there.
+FORMATS = {"story": (1080, 1920), "portrait": (1080, 1350), "landscape": (1440, 1080)}
 ICON = Path(__file__).resolve().parent.parent.parent / "assets" / "icon.png"
 
 
@@ -46,16 +48,18 @@ class Ctx:
     data: CardData
     rng: random.Random
     fmt: str
+    options: dict[str, str] = field(default_factory=dict)  # the layout's own, every one of them
 
     def __post_init__(self) -> None:
         self.W, self.H = self.canvas.width, self.canvas.height
-        self.square = self.fmt == "square"
-        self.m = 76 if self.square else 90  # side margin
-        self.top = 84 if self.square else 150
+        self.wide = self.fmt == "landscape"  # content goes side by side
+        self.short = self.fmt == "portrait"  # as narrow as a story, with two thirds of the room
+        self.m = self.s(90, 76, 80)  # side margin
+        self.top = self.s(150, 84, 96)
         self.inner = self.W - 2 * self.m
-        self.mark = 38 if self.square else 46  # TunesBack's icon at the bottom
-        self.mark_y = self.H - (60 if self.square else 84) - self.mark
-        self.bottom = self.mark_y - (28 if self.square else 40)  # content stays above this
+        self.mark = self.s(46, 38, 42)  # TunesBack's icon at the bottom
+        self.mark_y = self.H - self.s(84, 60, 68) - self.mark
+        self.bottom = self.mark_y - self.s(40, 28, 32)  # content stays above this
 
     # --- shortcuts ---
 
@@ -71,12 +75,14 @@ class Ctx:
     def d(self) -> CardData:
         return self.data
 
-    def s(self, story: float, square: float) -> float:
-        """Pick a size for the current format."""
-        return square if self.square else story
+    def s(self, story: float, wide: float, short: Optional[float] = None) -> float:
+        """Pick a size for the current format: `wide` for 4:3, `short` for 4:5 (the story's when it fits there too)."""
+        if self.wide:
+            return wide
+        return short if self.short and short is not None else story
 
     def background(self) -> None:
-        self.theme.paint_background(self.canvas, self.rng, self.bottom + (12 if self.square else 20))
+        self.theme.paint_background(self.canvas, self.rng, self.bottom + self.s(20, 12, 15))
         from .. import canvas
         if canvas.GUIDES:  # the content area every layout keeps to
             self.canvas.overlay.append(
@@ -92,16 +98,16 @@ class Ctx:
         width = width or self.inner
         x = {"left": self.m, "center": self.W / 2, "right": self.W - self.m}[align]
         label_block = self.c.text(label if label is not None else self.d.period, x, y,
-                                  self.t.small(self.s(30, 26)), width, align=align)
-        y += label_block.height + self.s(30, 22)
-        block = self.c.text(title, x, y, self.t.headline(self.s(104, 80), max_lines=2), width, align=align)
+                                  self.t.small(self.s(30, 26, 28)), width, align=align)
+        y += label_block.height + self.s(30, 22, 26)
+        block = self.c.text(title, x, y, self.t.headline(self.s(104, 80, 92), max_lines=2), width, align=align)
         return y + block.height + block.descent
 
     def footer(self) -> float:
         """TunesBack's mark at the bottom. Returns the y content should stay above."""
         size, y = self.mark, self.mark_y
         self.c.image(_icon(), self.m, y, size, size, radius=size * 0.22)
-        block = fit("TunesBack", self.t.title(self.s(30, 26)), 300)
+        block = fit("TunesBack", self.t.title(self.s(30, 26, 28)), 300)
         self.c.draw_block(block, self.m + size + 16, y + (size - block.cap_height) / 2)
         return self.bottom
 
@@ -142,69 +148,135 @@ class Ctx:
         self.c.draw_block(block, left + pad_x, y + (height - block.cap_height) / 2)
         return width
 
+    def credit(self, item: Item, style: Style, width: float) -> str:
+        """Whose it is and how often it was played. A long name is cut short, so that the plays still fit."""
+        metric = self.d.metric(item)
+        if not item.subtitle:
+            return metric
+        smallest = style.but(size=style.size * 0.85, min_size=style.size * 0.85)
+        full = f"{item.subtitle} · {metric}"
+        if len(fit(full, smallest, width).lines[0]) == len(" ".join(full.split())):
+            return full
+        name = fit(item.subtitle, smallest, width - fit(f" · {metric}", smallest, width).width - smallest.size * 0.3)
+        return f"{name.lines[0]} · {metric}"
+
     # --- lists ---
 
     def rows(self, items: Sequence[Item], x: float, y: float, w: float, h: float, *, art: bool = True,
-             start: int = 1, title_size: Optional[float] = None, round_art: bool = False,
-             metric: bool = True, max_art: Optional[float] = None) -> None:
-        """Numbered rows (rank, artwork, title, subtitle, metric) filling the box."""
+             start: int = 1, title_size: float = 0, metric: bool = True, slots: int = 0, share: float = 0.3) -> None:
+        """Numbered rows (rank, artwork, title, subtitle, metric), close together, in the box.
+
+        They shrink to fit its height. When it's taller than they need, `share` of the empty room goes
+        above them. `slots` leaves room for more rows than there are, to line up with the list beside it.
+        """
         if not items:
             return
-        row = min(h / len(items), self.s(300, 180))
-        art_size = min(row * 0.78, max_art or self.s(180, 118))
-        title_size = title_size or min(self.s(50, 38), row * 0.3)
+        slots = max(slots, len(items))
+        room = h / slots
+        if art:
+            art_size = min(room * 0.84, self.s(200, 120, 170))
+            row = min(room, art_size * 1.2)
+            title_size = title_size or art_size * 0.28
+        else:
+            art_size, row = 0.0, min(room, title_size * 2.8)
         sub_size = title_size * 0.72
         num_w = title_size * 1.6
-        for i, item in enumerate(items):
+        text_x = x + num_w + 6 + (art_size + self.s(30, 24) if art else 0)
+        # Beside a cover there's room for a title on two lines.
+        titles = fit_all([i.title for i in items], self.t.title(title_size, max_lines=2 if art else 1), x + w - text_x)
+        sub_style = self.t.text(sub_size)
+        subs = fit_all([self.credit(i, sub_style, x + w - text_x) if metric else i.subtitle or "" for i in items],
+                       sub_style, x + w - text_x)
+        y = place(y, y + h, row * slots, share)
+        for i, (item, title, sub) in enumerate(zip(items, titles, subs)):
             top = y + i * row
-            cx = x
             number = fit(str(start + i), self.t.number(title_size * 1.15), num_w)
-            self.c.draw_block(number, cx, top + row / 2 - number.cap_height / 2)
-            cx += num_w + 6
+            self.c.draw_block(number, x, top + row / 2 - number.cap_height / 2)
             if art:
-                self.art(item, cx, top + (row - art_size) / 2, art_size, round=round_art, shadow=False)
-                cx += art_size + self.s(30, 24)
-            text_w = x + w - cx
-            title = fit(item.title, self.t.title(title_size), text_w)
-            lines: list[Block] = [title]
-            sub_text = " · ".join(filter(None, [item.subtitle, self.d.metric(item) if metric else None]))
-            if sub_text:
-                lines.append(fit(sub_text, self.t.text(sub_size), text_w))
+                self.art(item, x + num_w + 6, top + (row - art_size) / 2, art_size, shadow=False)
+            lines = [block for block in (title, sub) if block.lines]
             gap = title_size * 0.42
-            total = sum(b.height for b in lines) + gap * (len(lines) - 1)
-            ty = top + (row - total) / 2
+            ty = top + (row - sum(b.height for b in lines) - gap * (len(lines) - 1)) / 2
             for block in lines:
-                self.c.draw_block(block, cx, ty)
+                self.c.draw_block(block, text_x, ty)
                 ty += block.height + gap
+
+
+def place(top: float, bottom: float, height: float, share: float = 0.5) -> float:
+    """Where a block of this height starts between `top` and `bottom`, with `share` of the empty room above it."""
+    return top + max(0.0, bottom - top - height) * share
+
+
+class Stack:
+    """Lines of text and pills below each other, measured before they're drawn, so they can be centred beside a picture."""
+
+    def __init__(self, ctx: Ctx) -> None:
+        self.ctx = ctx
+        self.height = 0.0  # from the top of the first to the bottom of the last
+        self._hang = 0.0  # room for the last line's descenders
+        self._parts: list[tuple[float, Callable[[float, float, str], object]]] = []
+
+    def _add(self, gap: float, height: float, hang: float, draw: Callable[[float, float, str], object]) -> "Stack":
+        top = self.height + self._hang + gap if self._parts else 0.0
+        self._parts.append((top, draw))
+        self.height, self._hang = top + height, hang
+        return self
+
+    def text(self, text: Optional[str], style: Style, width: float, gap: float = 0.0) -> "Stack":
+        block = fit(text or "", style, width)
+        if not block.lines:
+            return self
+        return self._add(gap, block.height, block.descent, lambda x, y, align: self.ctx.c.draw_block(block, x, y, align))
+
+    def name(self, title: str, subtitle: Optional[str], width: float, size: float, lines: int = 2) -> "Stack":
+        """A big title (wrapping) and a subtitle below it."""
+        self.text(title, self.ctx.t.headline(size, max_lines=lines), width)
+        return self.text(subtitle, self.ctx.t.text(size * 0.45, fill=self.ctx.t.fg, opacity=0.85), width, size * 0.25)
+
+    def pill(self, text: str, size: float, gap: float = 0.0) -> "Stack":
+        return self._add(gap, size * 2.1, 0.0, lambda x, y, align: self.ctx.pill(text, x, y, size, align))
+
+    def draw(self, x: float, y: float, align: str = "left") -> float:
+        """Returns the y below it all."""
+        for top, draw in self._parts:
+            draw(x, y + top, align)
+        return y + self.height + self._hang
 
 
 # ---------- receipts ----------
 
-def receipt(ctx: Ctx, title: str, sections: Sequence[tuple[str, Sequence[tuple[str, str]]]],
+def receipt(ctx: Ctx, title: str, sections: Sequence[tuple[str, Sequence[tuple[str, str, str]]]],
             totals: Sequence[tuple[str, str]]) -> None:
-    """A till receipt: paper in the theme's text colour, monospaced print in its background colour."""
+    """A till receipt: paper in the theme's text colour, monospaced print in its background colour.
+
+    A section's rows are (text, number, a line of details below it or "").
+    """
     c, t = ctx.c, ctx.t
     paper = t.fg
     ink = t.bg[0] if abs(luminance(t.bg[0]) - luminance(paper)) > 0.5 else ("#141414" if luminance(paper) > 0.5 else "#F4F4F4")
     mono, bold = FontSpec(MONO), FontSpec(MONO, 700)
-    size = ctx.s(30, 22)
-    line = size * 1.62
-    pad = ctx.s(56, 40)
-    w = ctx.s(ctx.inner - 40, 600)
+    barcode = ctx.s(110, 60, 70)
+    highest = ctx.s(150, 60, 70)
+    room = ctx.bottom - highest - ctx.s(40, 24, 24)
+
+    # The largest print that fits every row, within reason; then only as many rows as fit.
+    size = ctx.s(30, 25, 28)
+    while True:
+        line, detail = size * ctx.s(1.62, 1.55, 1.55), size * 1.2
+        pad = size * 1.85
+        fixed = line * (4.2 + 2 * len(sections) + 1 + len(totals)) + size * 1.6 + barcode + pad
+        heights = [[line + (detail if row[2] else 0) for row in rows] for _heading, rows in sections]
+        if fixed + sum(map(sum, heights)) <= room or size <= ctx.s(27, 20, 22):
+            break
+        size -= 0.5
+    share = (room - fixed) / max(1, len(sections))
+    kept = [(heading, list(rows)[: max(1, sum(sum(h[:n + 1]) <= share for n in range(len(h))))])
+            for (heading, rows), h in zip(sections, heights)]
+    height = fixed + sum(sum(h[:len(rows)]) for (_heading, rows), h in zip(kept, heights))
+    w = ctx.s(ctx.inner - 40, size * 30, size * 30)
     x = (ctx.W - w) / 2
     inner_x, inner_w = x + pad, w - 2 * pad
-    barcode = ctx.s(110, 60)
-
-    # Work out how tall the receipt is, keeping only the rows that fit.
-    room = ctx.bottom - ctx.s(150, 60) - ctx.s(40, 24)
-    fixed = line * 3.4 + line * 2 * len(sections) + line * (1 + len(totals)) + size * 0.6 + barcode + size + line * 0.8
-    budget = int(max(0, room - fixed) // line)
-    kept = []
-    for heading, rows in sections:
-        rows = list(rows)[: max(1, budget // max(1, len(sections)))]
-        kept.append((heading, rows))
-    height = fixed + line * sum(len(r) for _h, r in kept) + pad
-    top = ctx.s(150, 60) + max(0.0, (room - height) / 2)
+    top = place(highest, highest + room, height)
     bottom = top + height
 
     # Paper with a torn (zig-zag) bottom edge.
@@ -217,8 +289,11 @@ def receipt(ctx: Ctx, title: str, sections: Sequence[tuple[str, Sequence[tuple[s
 
     y = top + pad
 
-    def text(value: str, x0: float, width: float, align: str = "left", font: FontSpec = mono, scale: float = 1.0) -> Block:
-        return c.text(value, x0, y, Style(font, size * scale, ink, min_size=size * scale * 0.8, upper=True), width, align=align)
+    def text(value: str, x0: float, width: float, align: str = "left", font: FontSpec = mono, scale: float = 1.0,
+             opacity: float = 1.0) -> Block:
+        # A till prints in one size: what's too long is cut short.
+        style = Style(font, size * scale, ink, opacity, min_size=size * scale, upper=True)
+        return c.text(value, x0, y, style, width, align=align)
 
     def rule() -> None:
         c.line(inner_x, y + size * 0.4, inner_x + inner_w, y + size * 0.4, ink, 2, dash="10 8", cap="butt")
@@ -234,10 +309,14 @@ def receipt(ctx: Ctx, title: str, sections: Sequence[tuple[str, Sequence[tuple[s
         y += line
         text(heading, inner_x, inner_w, font=bold)
         y += line
-        for left, right in rows:
+        for left, right, details in rows:
             right_w = len(right) * size * 0.62 + size
             text(left, inner_x, inner_w - right_w)
             text(right, inner_x + inner_w, right_w, "right")
+            if details:
+                y += detail
+                indent = size * 0.6 * 3  # below the name, past its number
+                text(details, inner_x + indent, inner_w - indent - right_w, scale=0.8, opacity=0.75)
             y += line
     rule()
     y += line
@@ -255,14 +334,3 @@ def receipt(ctx: Ctx, title: str, sections: Sequence[tuple[str, Sequence[tuple[s
         bx += bw + rng.choice((3, 5, 6))
     y += barcode + size
     text("Thanks for listening", inner_x + inner_w / 2, inner_w, "center", scale=0.8)
-
-
-def two_lines(ctx: Ctx, title: str, subtitle: Optional[str], x: float, y: float, width: float, size: float,
-              align: str = "left", lines: int = 2) -> float:
-    """A big title (wrapping) and a subtitle below it. Returns the y below them."""
-    block = ctx.c.text(title, x, y, ctx.t.headline(size, max_lines=lines), width, align=align)
-    y += block.height + block.descent + size * 0.25
-    if subtitle:
-        sub = ctx.c.text(subtitle, x, y, ctx.t.text(size * 0.45, fill=ctx.t.fg, opacity=0.85), width, align=align)
-        y += sub.height + sub.descent
-    return y

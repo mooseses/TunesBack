@@ -33,6 +33,8 @@ class Entry:
     skips: int = 0
     art: Optional[str] = None  # location of the most-played track, for artwork
     _art_plays: int = field(default=-1, repr=False)
+    album: Optional[str] = None  # a song's: the one it was played from most
+    _album_plays: int = field(default=-1, repr=False)
 
     def add(self, item: TrackActivity) -> None:
         self.plays += item.plays
@@ -121,6 +123,8 @@ def report_from_activity(activity: list[TrackActivity], start_date: Optional[dat
         t = item.track
         song = bucket(songs, (t.match_key[0], t.match_key[1]), t.name, t.artist)
         song.add(item)
+        if t.album and t.album != "Unknown Album" and item.plays > song._album_plays:
+            song.album, song._album_plays = t.album, item.plays
         if item.plays:
             bucket(albums, (t.album.casefold(), t.album_artist.casefold()), t.album, t.album_artist).add(item)
             for artist in split_artists(t.artist):

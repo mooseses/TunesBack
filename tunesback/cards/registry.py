@@ -6,11 +6,24 @@ arranging it. Layout modules register themselves with `@layout(...)`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Mapping
 
 if TYPE_CHECKING:
     from .data import CardData
     from .layouts.base import Ctx
+
+
+@dataclass(frozen=True)
+class Option:
+    """Something to choose about one layout: a switch ("on" or "off"), or one of a few `choices`."""
+
+    id: str
+    name: str
+    default: str = "off"
+    choices: tuple[tuple[str, str], ...] = ()  # (value, name); none for a switch
+
+    def allows(self, value: object) -> bool:
+        return value in ([v for v, _name in self.choices] or ["on", "off"])
 
 
 @dataclass
@@ -18,6 +31,12 @@ class Layout:
     id: str
     name: str
     draw: Callable[["Ctx"], None]
+    options: tuple[Option, ...] = ()
+
+    def changed(self, chosen: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+        """The choices that are for this layout and differ from its defaults."""
+        return tuple((o.id, chosen[o.id]) for o in self.options
+                     if o.id in chosen and o.allows(chosen[o.id]) and chosen[o.id] != o.default)
 
 
 @dataclass
@@ -51,8 +70,9 @@ card_type("listening_age", "Listening age", lambda d: d.listening_age is not Non
 card_type("summary", "Summary", lambda d: bool(d.songs))
 
 
-def layout(card: str, id: str, name: str) -> Callable[[Callable[["Ctx"], None]], Callable[["Ctx"], None]]:
+def layout(card: str, id: str, name: str,
+           *options: Option) -> Callable[[Callable[["Ctx"], None]], Callable[["Ctx"], None]]:
     def register(draw: Callable[["Ctx"], None]) -> Callable[["Ctx"], None]:
-        CARD_TYPES[card].layouts[id] = Layout(id, name, draw)
+        CARD_TYPES[card].layouts[id] = Layout(id, name, draw, options)
         return draw
     return register

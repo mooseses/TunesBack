@@ -27,6 +27,8 @@ from .fake_app import END, START, USER  # noqa: E402
 from .fakes import listening  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+# The browser's date in the tests that share one app. TunesBack opens on the last year or two, and the fake services' listening ends with 2025 (fake_app.END).
+TODAY = datetime(2026, 10, 1, 12)
 TIMEOUT = 90_000  # ms: an import, a sync or an analysis
 
 
@@ -77,15 +79,17 @@ def browser():
 
 @pytest.fixture(scope="module")
 def page(app, browser):
-    return open_page(browser, app[0])
+    return open_page(browser, app[0], today=TODAY)
 
 
-def open_page(browser, url):
+def open_page(browser, url, today=None):
     shots = os.environ.get("TUNESBACK_E2E_SHOTS")
     if shots:
         Path(shots).mkdir(parents=True, exist_ok=True)
     context = browser.new_context(viewport={"width": 1228, "height": 800})
     context.set_default_timeout(TIMEOUT)
+    if today:
+        context.clock.set_fixed_time(today)
     page = context.new_page()
     page.problems = []
     page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
@@ -281,7 +285,7 @@ def test_lists_fill_their_tiles(page, size, songs, albums):
 
 
 def test_widget_previews_show_covers(page, browser):
-    fresh = open_page(browser, page.url)  # hasn't loaded any covers, and the standard layout has no Top albums
+    fresh = open_page(browser, page.url, today=TODAY)  # hasn't loaded any covers, and the standard layout has no Top albums
     fresh.get_by_role("button", name="Customize").click()
     fresh.get_by_role("button", name="Add widget").first.click()
     drawer = fresh.get_by_role("dialog", name="Add widgets")
@@ -397,6 +401,105 @@ def card_images(page) -> dict[str, str]:
       }""")
 
 
+def test_a_cards_own_options(page):
+    """What a layout lets you choose: on the preview at once, in the gallery and the next time; Reset undoes it."""
+    expect, dialog = sync_api.expect, page.locator("#card-dialog")
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    before = card_images(page)
+
+    def edit(card, layout):
+        page.get_by_role("button", name=f"Edit the {card} card").click()
+        dialog.locator(".layout-option", has_text=layout).click()
+        expect(dialog.locator(".layout-option", has_text=layout)).to_have_attribute("aria-pressed", "true")
+
+    def shown():
+        """The image in the editor, once it has loaded."""
+        preview = dialog.locator(".editor-preview:not(.loading):not(.updating) img")
+        preview.wait_for()
+        return preview.get_attribute("src")
+
+    edit("Top albums", "Grid")
+    numbers = dialog.get_by_label("Numbers on the covers")
+    expect(numbers).to_be_checked()
+    with_numbers = shown()
+    numbers.uncheck()
+    expect(dialog.locator(".editor-preview img")).not_to_have_attribute("src", with_numbers)
+    expect(dialog.get_by_label("Numbers on the covers")).not_to_be_checked()
+    dialog.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Edit the Top albums card").click()
+    expect(dialog.get_by_label("Numbers on the covers")).not_to_be_checked()
+    dialog.locator(".layout-option", has_text="Stack").click()
+    expect(dialog.get_by_label("Numbers on the covers")).to_have_count(0)  # only that layout has them
+    dialog.get_by_role("button", name="Close").click()
+
+    edit("#1 song", "Vinyl")
+    small = shown()
+    dialog.get_by_role("group", name="Cover size").get_by_role("button", name="Large").click()
+    expect(dialog.locator(".editor-preview img")).not_to_have_attribute("src", small)
+    page.shot("07-wrapped-editor-vinyl")
+    dialog.get_by_role("button", name="Reset").click()
+    expect(dialog.get_by_role("button", name="Reset")).to_have_count(0)
+    dialog.get_by_role("button", name="Close").click()
+
+    edit("Top songs", "Receipt")
+    dialog.get_by_label("Artist").check()
+    dialog.get_by_label("Album").check()  # right after the other: neither is lost
+    expect(dialog.get_by_label("Artist")).to_be_checked()
+    expect(dialog.get_by_label("Album")).to_be_checked()
+    shown()
+    page.shot("07-wrapped-editor-receipt")
+    dialog.get_by_role("button", name="Close").click()
+
+    # A shuffle gives the cards other layouts and themes; what was chosen about a layout stays with it.
+    page.get_by_role("button", name="Shuffle").click()
+    expect(page.locator(".toast", has_text="Shuffled")).to_be_visible()
+    edit("Top songs", "Receipt")
+    expect(dialog.get_by_label("Album")).to_be_checked()
+    dialog.get_by_role("button", name="Close").click()
+
+    page.get_by_role("group", name="Format").get_by_role("button", name="Landscape").click()
+    page.wait_for_function("""() => [...document.querySelectorAll('.card-tile img')].every(
+        (i) => i.complete && Math.abs(i.naturalWidth / i.naturalHeight - 4 / 3) < 0.01)""")
+    box = page.locator(".card-tile").first.bounding_box()
+    assert abs(box["width"] / box["height"] - 4 / 3) < 0.02, box
+    page.shot("07-wrapped-landscape")
+    edit("Top albums", "Grid")
+    shown()
+    page.shot("07-wrapped-editor-landscape")
+    dialog.get_by_role("button", name="Close").click()
+    assert card_images(page) != before
+    assert not page.problems, page.problems
+
+
+def test_quick_changes_to_a_card_are_all_saved(page, app, browser):
+    """Two switches right after each other, where the first one's request takes longer to arrive."""
+    dialog, held = page.locator("#card-dialog"), []
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    page.get_by_role("button", name="Edit the Top songs card").click()
+    dialog.locator(".layout-option", has_text="Receipt").click()
+    sync_api.expect(dialog.locator(".layout-option", has_text="Receipt")).to_have_attribute("aria-pressed", "true")
+    for name in ("Artist", "Album"):
+        dialog.get_by_label(name).uncheck()
+        sync_api.expect(dialog.locator(".editor-preview img")).not_to_have_attribute("src", re.compile(name.lower()))
+    page.route("**/api/cards", lambda route: route.continue_() if held else held.append(route))
+    dialog.get_by_label("Artist").check()
+    dialog.get_by_label("Album").check()
+    page.wait_for_timeout(300)  # the second one has had the time to get ahead
+    with page.expect_request_finished(lambda request: request == held[0].request):
+        held[0].continue_()
+    sync_api.expect(dialog.locator(".editor-preview img")).to_have_attribute("src", re.compile("artist.*album"))
+    page.unroute("**/api/cards")
+    dialog.get_by_role("button", name="Close").click()
+
+    fresh = open_page(browser, app[0], today=TODAY)  # what was saved
+    fresh.locator('.nav-item[data-view="wrapped"]').click()
+    fresh.get_by_role("button", name="Edit the Top songs card").click()
+    for name in ("Artist", "Album"):
+        sync_api.expect(fresh.locator("#card-dialog").get_by_label(name)).to_be_checked()
+    fresh.context.close()
+    assert not page.problems, page.problems
+
+
 def test_wrapped_shows_the_recap_you_just_made(page):
     """The browser keeps card images by their address: another recap's cards need their own."""
     page.locator('.nav-item[data-view="wrapped"]').click()
@@ -451,7 +554,7 @@ def test_whether_a_library_scrobbles(page, app, browser):
 
     # Beta 3 asked whether the sources record "separate" listening: that's a no.
     page.evaluate("""import("/js/api.js").then(({ call }) => call("update_settings", { changes: { recap: { preset: "all", combine: "separate" } } }))""")
-    page = open_page(browser, app[0])
+    page = open_page(browser, app[0], today=TODAY)
     page.locator('.nav-item[data-view="setup"]').click()
     expect(page.locator(".adding-up [aria-pressed=true]")).to_have_text("No")
     page.close()
@@ -480,7 +583,7 @@ def test_listening_age(page, app, browser):
     page.shot("08-age-how")
     assert not page.problems, page.problems
 
-    page = open_page(browser, app[0])  # as after closing TunesBack: nothing but what it saved
+    page = open_page(browser, app[0], today=TODAY)  # as after closing TunesBack: nothing but what it saved
     page.locator('.nav-item[data-view="setup"]').click()
     page.locator(".recap-form").get_by_role("button", name="This year").click()
     page.locator('.nav-item[data-view="age"]').click()

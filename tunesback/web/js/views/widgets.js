@@ -368,7 +368,7 @@ function listeningAge(report) {
     age ? h("div.age",
       h("div.big", age.age),
       h("div",
-        h("div.age-line", both(`Into the music of the ${age.era_label}`, `The ${age.era_label}`)),
+        h("div.age-line", both(`Into the music of the ${age.era_label[0].toLowerCase()}${age.era_label.slice(1)}`, `The ${age.era_label}`)),
         h("p.muted", { style: { fontSize: "14px", marginTop: "4px" } },
           `Of everything you've ever played, the most came out between ${age.era_start} and ${age.era_end}. `
           + "Your listening age is how old you'd be if you were 18 in the middle of that era.")))

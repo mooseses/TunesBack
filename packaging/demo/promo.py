@@ -105,7 +105,7 @@ PAGES = {
     "cards-portrait": ((1080, 1350), f"""
       <div style="position:absolute;left:72px;top:68px">{BRAND}</div>
       <h1 style="position:absolute;left:72px;top:150px;width:940px;font-size:86px">Wrapped,<br>for the music <em>you own</em>.</h1>
-      <p class="lead" style="position:absolute;left:72px;top:352px;width:900px;font-size:30px">Story and square cards in every layout and nine themes. Shuffle, and every card gets its own look.</p>
+      <p class="lead" style="position:absolute;left:72px;top:352px;width:900px;font-size:30px">Story, portrait and landscape cards in every layout and nine themes. Shuffle, and every card gets its own look.</p>
       {fan(["albums", "songs", "song", "artists", "minutes"], 330, 540, 520, 175, 7, 46)}
       <div class="foot" style="left:72px;right:72px;bottom:52px;font-size:24px"><span>Free for Mac, Windows and Linux</span><span>{SITE}</span></div>
     """),

@@ -28,6 +28,8 @@ export function setCardFlags(flags) {
  *  cards of a recap: the browser keeps images by address, and another recap's look the same otherwise. */
 export function cardImageUrl(card, format, size, seed, rank, extra) {
   const query = new URLSearchParams({ s: seed, r: rank, token, ...cardFlags, ...extra });
+  const options = Object.entries(card.options ?? {});
+  if (options.length) query.set("o", options.map(([id, value]) => `${id}:${value}`).join(","));
   return `/api/card/${card.type}/${card.layout}/${card.theme}/${format}/${size}.jpg?${query}`;
 }
 
