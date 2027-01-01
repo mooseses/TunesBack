@@ -41,6 +41,7 @@ body {
     radial-gradient(900px 600px at -10% 85%, var(--accent-soft), transparent 60%),
     var(--bg);
 }
+main { overflow-x: clip; } /* the deck's side cards reach past a phone's edge */
 h1, h2, h3, p { margin: 0; }
 a { color: inherit; }
 img { max-width: 100%; display: block; }
@@ -151,6 +152,38 @@ img { max-width: 100%; display: block; }
 .tile-text { display: flex; flex-direction: column; min-width: 0; }
 .tile-text b { font-size: 16px; }
 .tile-text small { color: var(--muted); font-size: 14px; }
+
+a.tile { text-decoration: none; transition: border-color 150ms ease, transform 150ms ease; }
+a.tile:hover { border-color: var(--faint); transform: translateY(-2px); }
+.tile-more { margin-left: auto; color: var(--faint); }
+
+/* Questions */
+.questions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; max-width: 860px; }
+.questions details { border: 1.5px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.questions summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px;
+  font-size: 17px; font-weight: 700; cursor: pointer; list-style: none; border-radius: var(--radius);
+}
+.questions summary::-webkit-details-marker { display: none; }
+.questions summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: -4px 4px 0 0; border: solid var(--faint); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform 150ms ease; }
+.questions details[open] summary::after { transform: rotate(225deg); margin-top: 5px; }
+.questions summary:hover { background: var(--surface-2); }
+.questions p { padding: 0 22px 20px; color: var(--muted); max-width: 720px; }
+.questions p b { color: var(--text); }
+
+/* The pages about one app */
+.hero-page { padding-top: 64px; }
+.hero-brand { width: 88px; height: 88px; }
+.steps { padding: 0; margin-bottom: 0; list-style: none; counter-reset: step; }
+.steps .option { counter-increment: step; }
+.steps .option::before {
+  content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 8px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-weight: 800;
+}
+.steps .option small b { font-size: inherit; color: var(--text); }
+.plain { width: min(1120px, 100%); }
+.plain img { width: 100%; height: auto; }
+.more-apps { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
 
 /* Privacy */
 .privacy { align-items: center; text-align: center; }
