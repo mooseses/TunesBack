@@ -1,0 +1,165 @@
+# The demo library (build_demo.py). An album: artist | album | year | genre | how much it's played |
+# its release group at MusicBrainz, for the cover | "new" if it was first heard in the demo year.
+# Under it, its songs: name | length | how much more than the album's others it's played.
+
+Tame Impala | Currents | 2015 | Alternative | 1.5 | 08aa7a6c-3e43-4459-87b2-e47faf3a088a
+  Let It Happen | 7:47 | 3
+  The Moment | 4:15
+  Eventually | 5:19 | 1.3
+  The Less I Know the Better | 3:36 | 2.1
+  New Person, Same Old Mistakes | 6:03 | 1.4
+Tame Impala | The Slow Rush | 2020 | Alternative | 0.9 | c6fc678e-e987-45c5-811c-e2bd09c8b902
+  One More Year | 5:22
+  Borderline | 3:57 | 1.6
+  Breathe Deeper | 6:12
+  Lost in Yesterday | 4:09
+Radiohead | In Rainbows | 2007 | Alternative | 1.4 | 6e335887-60ba-38f0-95af-fae7774336bf
+  15 Step | 3:57
+  Nude | 4:15
+  Weird Fishes/Arpeggi | 5:18 | 2.6
+  Reckoner | 4:50 | 1.5
+  Jigsaw Falling into Place | 4:08 | 1.3
+Radiohead | OK Computer | 1997 | Alternative | 1 | b1392450-e666-3926-a536-22c65f834433
+  Airbag | 4:44
+  Paranoid Android | 6:23 | 1.3
+  Let Down | 4:59 | 1.9
+  Karma Police | 4:21 | 1.4
+  No Surprises | 3:48 | 1.5
+Fleetwood Mac | Rumours | 1977 | Rock | 1.5 | 416bb5e5-c7d1-3977-8fd7-7c9daf6c2be6
+  Second Hand News | 2:56
+  Dreams | 4:17 | 2.7
+  Never Going Back Again | 2:14 | 1.2
+  Go Your Own Way | 3:43 | 1.4
+  The Chain | 4:30 | 1.9
+  You Make Loving Fun | 3:33
+  Gold Dust Woman | 4:56
+Daft Punk | Random Access Memories | 2013 | Electronic | 1.2 | aa997ea0-2936-40bd-884d-3af8a0e064dc
+  Give Life Back to Music | 4:35
+  Giorgio by Moroder | 9:04 | 1.2
+  Instant Crush | 5:37 | 2.2
+  Get Lucky | 6:09 | 1.3
+  Doin' It Right | 4:11
+Daft Punk | Discovery | 2001 | Electronic | 0.9 | 48117b90-a16e-34ca-a514-19c702df1158
+  One More Time | 5:20 | 1.3
+  Aerodynamic | 3:27
+  Digital Love | 4:58 | 1.7
+  Something About Us | 3:51
+  Harder, Better, Faster, Stronger | 3:44
+Frank Ocean | Blonde | 2016 | R&B/Soul | 1.3 | 0da340a0-6ad7-4fc2-a272-6f94393a7831
+  Nikes | 5:14
+  Ivy | 4:09 | 1.5
+  Pink + White | 3:04 | 2.3
+  Nights | 5:07 | 1.6
+  White Ferrari | 4:08
+Frank Ocean | channel ORANGE | 2012 | R&B/Soul | 0.7 | f8f4167d-897c-4b25-a171-638374d1dfa4
+  Thinkin Bout You | 3:20 | 1.5
+  Sweet Life | 4:22
+  Pyramids | 9:52
+  Lost | 3:54 | 1.4
+The Weeknd | After Hours | 2020 | R&B/Soul | 0.9 | 78570bea-2a26-467c-a3db-c52723ceb394
+  Too Late | 3:59
+  Blinding Lights | 3:20 | 1.9
+  In Your Eyes | 3:57
+  Save Your Tears | 3:35 | 1.4
+  After Hours | 6:01
+Kendrick Lamar | good kid, m.A.A.d city | 2012 | Hip-Hop/Rap | 1 | 499c19c8-0dab-4824-884b-6191d145e95b
+  Money Trees | 6:26 | 1.9
+  Poetic Justice | 5:00
+  m.A.A.d city | 5:50 | 1.2
+  Swimming Pools (Drank) | 5:13
+  Sing About Me, I'm Dying of Thirst | 12:03
+Billie Eilish | HIT ME HARD AND SOFT | 2024 | Pop | 1.1 | 02a544b3-0459-42c7-bd9c-047162e7b67a | new
+  SKINNY | 3:39
+  CHIHIRO | 5:03 | 1.6
+  BIRDS OF A FEATHER | 3:30 | 2
+  WILDFLOWER | 4:21 | 1.2
+  L'AMOUR DE MA VIE | 5:33
+Arctic Monkeys | AM | 2013 | Alternative | 1 | a348ba2f-f8b3-4686-b928-e63d8d94d543
+  Do I Wanna Know? | 4:32 | 1.7
+  R U Mine? | 3:21 | 1.3
+  Arabella | 3:27
+  No. 1 Party Anthem | 4:03
+  Why'd You Only Call Me When You're High? | 2:41
+Gorillaz | Demon Days | 2005 | Alternative | 0.9 | f959a46a-a136-3134-9412-6572b23fad95
+  Kids with Guns | 3:46
+  Feel Good Inc. | 3:42 | 1.7
+  El Mañana | 3:50
+  DARE | 4:05 | 1.3
+Amy Winehouse | Back to Black | 2006 | R&B/Soul | 0.9 | 6eac2e57-ee50-36f8-b0c4-c4c847a2c098
+  Rehab | 3:34
+  You Know I'm No Good | 4:17 | 1.3
+  Back to Black | 4:01 | 1.7
+  Love Is a Losing Game | 2:35
+  Tears Dry on Their Own | 3:06
+Phoebe Bridgers | Punisher | 2020 | Alternative | 1 | cf75fd5a-ca84-4371-94d7-27410360f06b | new
+  Garden Song | 3:39
+  Kyoto | 3:04 | 1.7
+  Chinese Satellite | 3:37
+  Moon Song | 4:37
+  I Know the End | 5:44 | 1.4
+Beach House | Bloom | 2012 | Alternative | 0.7 | f1390eec-a192-4d96-9943-bbc42a819588
+  Myth | 4:18 | 1.8
+  Wild | 4:58
+  Lazuli | 5:02
+  Wishes | 4:48
+Massive Attack | Mezzanine | 1998 | Electronic | 0.7 | 6f9f6899-c0d3-311d-ae87-a10ae6bc53a9
+  Angel | 6:18 | 1.3
+  Teardrop | 5:29 | 2
+  Inertia Creeps | 5:56
+  Dissolved Girl | 6:07
+Pink Floyd | The Dark Side of the Moon | 1973 | Rock | 0.8 | f5093c06-23e3-404f-aeaa-40f72885ee3a
+  Time | 6:53 | 1.5
+  The Great Gig in the Sky | 4:43
+  Money | 6:22
+  Us and Them | 7:49 | 1.2
+Lorde | Melodrama | 2017 | Pop | 0.8 | 668e80e0-b35e-4471-9788-0a3d797fe42c
+  Green Light | 3:54 | 1.5
+  The Louvre | 4:31
+  Liability | 2:51
+  Supercut | 4:37 | 1.6
+SZA | SOS | 2022 | R&B/Soul | 0.6 | 1646286a-d0ad-4288-bfab-34b0fb7b22c1
+  Kill Bill | 2:33 | 1.7
+  Snooze | 3:21 | 1.5
+  Good Days | 4:39
+M83 | Hurry Up, We're Dreaming | 2011 | Electronic | 0.6 | 5f898a60-acc5-48fc-a11b-2926084c0924
+  Midnight City | 4:03 | 2
+  Reunion | 3:55
+  Wait | 5:43 | 1.3
+  Steve McQueen | 3:48
+Khruangbin | Con Todo El Mundo | 2018 | World | 0.7 | 62074290-985b-4220-a796-b752112e73c7 | new
+  Cómo Me Quieres | 3:25
+  Lady and Man | 5:00
+  Maria También | 3:10 | 1.4
+  Evan Finds the Third Room | 3:53 | 1.3
+Mac DeMarco | Salad Days | 2014 | Alternative | 0.7 | 99c195d6-0247-48d0-83ab-640ecca7a74f
+  Salad Days | 2:25
+  Let Her Go | 3:02
+  Passing Out Pieces | 2:47
+  Chamber of Reflection | 3:51 | 2.1
+Portishead | Dummy | 1994 | Electronic | 0.5 | 48140466-cff6-3222-bd55-63c27e43190d
+  Sour Times | 4:11
+  Roads | 5:02 | 1.6
+  Glory Box | 5:06 | 1.5
+Miles Davis | Kind of Blue | 1959 | Jazz | 0.9 | 8e8a594f-2175-38c7-a871-abb68ec363e7
+  So What | 9:22 | 1.3
+  Freddie Freeloader | 9:46
+  Blue in Green | 5:37 | 1.5
+  All Blues | 11:33
+Charli xcx | BRAT | 2024 | Pop | 0.9 | e0fdb431-0109-420d-8a37-f99eaeb4d671 | new
+  360 | 2:13 | 1.4
+  Apple | 2:31 | 1.5
+  Sympathy is a knife | 2:31
+  Everything is romantic | 3:23
+The xx | xx | 2009 | Alternative | 0.6 | 23355caf-a543-4b5f-80fe-449101868fc1
+  Intro | 2:07 | 1.5
+  VCR | 2:57
+  Crystalised | 3:21 | 1.3
+  Islands | 2:40
+Glass Animals | How to Be a Human Being | 2016 | Alternative | 0.5 | 122e15fb-266e-4b72-91e2-bb7737394365
+  Life Itself | 4:40 | 1.3
+  Youth | 3:51
+  Season 2 Episode 3 | 4:04
+Kate Bush | Hounds of Love | 1985 | Pop | 0.7 | 017f2a37-a78f-3578-9611-fa40408e5d90
+  Running Up That Hill (A Deal with God) | 4:58 | 1.8
+  Hounds of Love | 3:02
+  Cloudbusting | 5:10 | 1.3

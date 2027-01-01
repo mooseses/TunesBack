@@ -273,15 +273,19 @@ function both(long, short) {
   return [h("span.long", long), h("span.short", short)];
 }
 
-/** A column chart: items are {value, tick, title, peak, caption}. */
+/**
+ * A column chart: items are {value, tick, title, peak, caption}. A bar shares the height its column's
+ * text leaves with the space above it, so the bars are to scale and stand on one line.
+ */
 function columns(items, { values = null, compact = false, tall = false } = {}) {
   const max = Math.max(1, ...items.map((i) => i.value));
   return h(`div.columns${compact ? ".compact" : ""}${tall ? ".tall" : ""}`, { role: "img", "aria-label": items.map((i) => i.title).join(", ") },
     items.map((i) => h("div.column", { title: i.title },
+      h("span", { style: { flex: `${1 - i.value / max} 1 0` } }),
       values && h("span.value", i.value ? values(i.value) : ""),
-      h(`div.bar${i.peak ? "" : ".dim"}`, { style: { height: `${(i.value / max) * 100}%` } }),
-      i.caption !== undefined && h("span.caption", i.caption || ""),
-      h("span.tick", i.tick))));
+      h(`div.bar${i.peak ? "" : ".dim"}`, { style: { flex: `${i.value / max} 1 0` } }),
+      i.caption !== undefined && h("span.caption", i.caption || "\u00a0"),
+      h("span.tick", i.tick || "\u00a0"))));
 }
 
 const GENRE_COLORS = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--chart-6"];
@@ -313,18 +317,13 @@ function decades(report, by, unit) {
   }
   const keys = [...buckets.keys()].sort((a, b) => a - b);
   const span = keys.length ? Array.from({ length: (keys.at(-1) - keys[0]) / 10 + 1 }, (_, i) => keys[0] + i * 10) : [];
-  const max = Math.max(1, ...buckets.values());
   const peak = keys.reduce((a, b) => (buckets.get(b) > (buckets.get(a) || 0) ? b : a), keys[0]);
   return h("div.card",
     h("div.card-title", "Release decades", h("span.muted", "when the music you played came out")),
-    h("div.columns", { role: "img", "aria-label": span.map((d) => `${d}s: ${amount(buckets.get(d) || 0, by, unit)}`).join(", ") },
-      span.map((d) => {
-        const v = buckets.get(d) || 0;
-        return h("div.column",
-          h("span.value", v ? amount(v, by, unit) : ""),
-          h(`div.bar${d === peak ? "" : ".dim"}`, { style: { height: `${(v / max) * 100}%` }, title: `${d}s` }),
-          h("span.tick", `'${String(d).slice(-2)}s`));
-      })),
+    columns(span.map((d) => {
+      const v = buckets.get(d) || 0;
+      return { value: v, tick: `'${String(d).slice(-2)}s`, title: `${d}s: ${amount(v, by, unit)}`, peak: d === peak };
+    }), { values: (v) => amount(v, by, unit) }),
     peak !== undefined && h("div.m-note", `Mostly the ${peak}s`));
 }
 

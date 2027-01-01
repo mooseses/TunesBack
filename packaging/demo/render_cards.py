@@ -13,7 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).parent))
 
+from build_demo import YEAR  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from tunesback.app.api import Api  # noqa: E402
@@ -23,11 +25,11 @@ from tunesback.cards import catalog  # noqa: E402
 
 def recap(demo: Path, home: Path) -> Api:
     api = Api(Settings(home / "settings.json"), thumbnail_dir=home / "thumbs", store_path=home / "library.sqlite")
-    api.call("add_library", {"path": str(demo / "Library.xml")})
+    api.call("add_library", {"path": str(demo / "exports")})
     for history in sorted(demo.glob("Streaming_History_Audio_*.json")):
         api.call("import_history", {"path": str(history)})
     api.call("update_settings", {"changes": {"age_calculated": True, "age_overview": True, "age_cards": True}})
-    result = api.call("analyze", {"period": {"start": "2025-01-01", "end": "2025-12-31"}, "combine": "same"})
+    result = api.call("analyze", {"period": {"start": f"{YEAR}-01-01", "end": f"{YEAR}-12-31"}})
     if result.get("error"):
         raise SystemExit(result["error"])
     return api
