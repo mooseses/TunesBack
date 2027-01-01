@@ -284,6 +284,42 @@ def test_lists_fill_their_tiles(page, size, songs, albums):
     assert not page.problems, page.problems
 
 
+@pytest.mark.parametrize("size", ["M", "L", "XL"])
+def test_bars_are_as_tall_as_their_numbers(page, size):
+    page.locator('.nav-item[data-view="overview"]').click()
+    charts = page.evaluate("""async (size) => {
+      const [{ state, render }, { WIDGETS }] = [await import("/js/app.js"), await import("/js/views/widgets.js")];
+      const before = [state.settings.overview_tiles, state.report];
+      // A chart whose bars are all tall, and one that's empty in places.
+      const plays = [0, 1947, 1200, 900, 0, 300, 1700];
+      const timeline = { ...state.report.timeline, peak_hour: 1, peak_weekday: 1,
+        weekdays: { plays }, hours: { plays: Array.from({ length: 24 }, (_, i) => plays[i % 7] + i) },
+        months: plays.map((n, i) => ({ month: `2026-0${i + 1}`, plays: n, top_artist: n ? "Radiohead" : null })) };
+      const years = plays.map((n, i) => ({ title: String(1950 + i * 10), plays: n })).filter((y) => y.plays);
+      state.report = { ...state.report, timeline, years };
+      state.settings.overview_tiles = ["decades", "time-of-day", "weekdays", "months"]
+        .filter((id) => WIDGETS[id].sizes.includes(size)).map((id) => ({ id, size }));
+      render();
+      const charts = Object.fromEntries([...document.querySelectorAll("#content .w .columns")].map((chart) => [
+        chart.closest(".w").dataset.id, {
+          plays: [...chart.getAttribute("aria-label").matchAll(/: ([0-9,]+)/g)].map((m) => Number(m[1].replaceAll(",", ""))),
+          bars: [...chart.querySelectorAll(".bar")].map((bar) => bar.getBoundingClientRect()).map((b) => [b.height, b.bottom]),
+        }]));
+      [state.settings.overview_tiles, state.report] = before;
+      render();
+      return charts;
+    }""", size)
+    assert len(charts) == (4 if size == "XL" else 3)
+    for name, chart in charts.items():
+        tallest, most = max(height for height, _ in chart["bars"]), max(chart["plays"])
+        assert len(chart["bars"]) == len(chart["plays"]) and tallest > 20
+        for plays, (height, _) in zip(chart["plays"], chart["bars"]):
+            assert height == pytest.approx(max(2, tallest * plays / most), abs=1), f"{name}: {plays} of {most}"
+        bottoms = [bottom for _, bottom in chart["bars"]]
+        assert max(bottoms) - min(bottoms) < 1, f"{name}: on one line"
+    assert not page.problems, page.problems
+
+
 def test_widget_previews_show_covers(page, browser):
     fresh = open_page(browser, page.url, today=TODAY)  # hasn't loaded any covers, and the standard layout has no Top albums
     fresh.get_by_role("button", name="Customize").click()
