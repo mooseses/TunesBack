@@ -6,7 +6,7 @@ the covers, which are in the song files.
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
@@ -40,9 +40,17 @@ def hosts(songs: Iterable[Optional[str]]) -> set[str]:
 def missing(songs: Iterable[Optional[str]]) -> list[Drive]:
     """The drives that hold these songs (their locations in a library) and aren't connected."""
     songs = [parse_file_uri(song) for song in songs if song]
-    held = Counter(drive for drive in map(_drive_of, filter(None, songs)) if drive)
-    return [drive for drive, count in held.most_common()
-            if count >= len(songs) * WORTH_MENTIONING and not is_connected(drive)]
+    held = defaultdict(list)
+    for song in filter(None, songs):
+        if drive := _drive_of(song):
+            held[drive].append(song)
+    return [drive for drive, on_it in sorted(held.items(), key=lambda item: -len(item[1]))
+            if len(on_it) >= len(songs) * WORTH_MENTIONING and not _under_a_letter(on_it) and not is_connected(drive)]
+
+
+def _under_a_letter(songs: list[FileUri]) -> bool:
+    """Whether Windows has the drive these songs are on under another name, going by a few of them."""
+    return any(shares.exists(path) for song in songs[::len(songs) // 20 + 1] for path in locations.under_a_letter(song))
 
 
 def is_connected(drive: Drive) -> bool:

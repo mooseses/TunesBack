@@ -808,13 +808,13 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
 
 /* ---------- Listening age ---------- */
 .age-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 28px; }
-.age-empty h2, .age-ask h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.age-empty h2, .age-intro h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
 .age-empty p { max-width: 540px; margin: 0 0 10px; }
 .age-stage { display: flex; flex-direction: column; gap: 16px; }
 .age-hero { display: flex; flex-direction: column; gap: 24px; padding: 26px 32px 22px; }
 .age-head { position: relative; }
-.age-ask { position: absolute; inset: 0 auto auto 0; }
-.age-ask p { max-width: 560px; margin: 10px 0 20px; }
+.age-intro { position: absolute; inset: 0 auto auto 0; }
+.age-intro p { max-width: 560px; margin: 10px 0 20px; }
 .age-value { margin: 6px 0 10px -4px; font-size: 104px; font-weight: 800; letter-spacing: -0.05em; line-height: 0.95; color: var(--accent); font-variant-numeric: tabular-nums; }
 .age-why { font-size: 18px; font-weight: 700; text-wrap: balance; }
 .age-head p.age-from { margin-top: 4px; font-size: 14px; }
@@ -828,12 +828,12 @@ label.source-row:has(input:not(:disabled)) { cursor: pointer; }
 .age-ticks span { position: absolute; top: 0; transform: translateX(-50%); }
 
 /* Before: the question, over the first hint of your music. */
-.age-stage[data-act="intro"] :is(.age-answer, .age-replay, .age-era), .age-stage[data-act="done"] .age-ask { visibility: hidden; }
+.age-stage[data-act="intro"] :is(.age-answer, .age-replay, .age-era), .age-stage[data-act="done"] .age-intro { visibility: hidden; }
 .age-stage[data-act="intro"] .age-bar span { transform: scaleY(0.25); background: var(--surface-3); }
 .age-stage[data-act="intro"] .age-choices { display: none; }
 /* The bars rise, your five years light up, and there's your age. */
-.age-stage[data-act="playing"] .age-ask > * { animation: age-leave 200ms ease both; pointer-events: none; }
-.age-stage[data-act="playing"] .age-ask > h2 { animation-delay: 700ms; }
+.age-stage[data-act="playing"] .age-intro > * { animation: age-leave 200ms ease both; pointer-events: none; }
+.age-stage[data-act="playing"] .age-intro > h2 { animation-delay: 700ms; }
 .age-stage[data-act="playing"] .age-bar span { animation: age-grow 550ms var(--delay) cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 .age-stage[data-act="playing"] .age-bar.era span { animation: age-grow 550ms var(--delay) cubic-bezier(0.2, 0.7, 0.3, 1) both, age-light 300ms 850ms ease both; }
 .age-stage[data-act="playing"] :is(.age-era, .age-answer .label, .age-value) { animation: age-show 300ms 900ms ease both; }

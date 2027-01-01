@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM = platform.system()
 MOUNTS = "/proc/self/mounts"  # Linux: the drives and shares mounted now
+DRIVE_FIXED, DRIVE_REMOTE = 3, 4  # kinds of Windows drives
 KIO_FUSE = re.compile(r"/.*/kio-fuse-[^/]+/([^/]+)/([^/]+)(/.+)")  # a path on a share that KDE shows
 
 
@@ -63,7 +64,31 @@ def _local_path(uri: FileUri) -> str:
 
 
 def _windows_candidates(uri: FileUri) -> Iterator[str]:
-    yield "\\\\" + uri.host + "\\" + "\\".join(uri.parts)
+    yield from under_a_letter(uri)
+    if uri.host:  # last: a computer that can't be reached by that name takes seconds to say so
+        yield "\\\\" + uri.host + "\\" + "\\".join(uri.parts)
+
+
+def under_a_letter(uri: FileUri) -> Iterator[str]:
+    """Where else a file is if Windows shows its drive or share under some letter. A letter can stand for
+    a share, a folder on it or (in a virtual machine) whatever the other system gives it, so this tries the
+    path with and without its first few folders, as long as the file's own folder is left."""
+    if SYSTEM != "Windows":
+        return
+    parts = uri.parts[1:] if re.match(r"^/[A-Za-z]:/", uri.path) else uri.parts
+    for drive in _windows_drives():
+        for skipped in range(min(4, len(parts) - 1)):
+            yield "\\".join([drive, *parts[skipped:]])
+
+
+def _windows_drives() -> list[str]:
+    """The letters of the disks and network drives that are there now: ["C:", "T:"]"""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    there = kernel32.GetLogicalDrives()
+    letters = [f"{chr(65 + n)}:" for n in range(26) if there >> n & 1]
+    return [letter for letter in letters if kernel32.GetDriveTypeW(letter + "\\") in (DRIVE_FIXED, DRIVE_REMOTE)]
 
 
 def _linux_candidates(uri: FileUri) -> Iterator[str]:
@@ -205,6 +230,8 @@ def candidates(uri: FileUri) -> Iterator[str]:
         yield _local_path(uri)
         if SYSTEM == "Darwin":
             yield from _macos_candidates(uri)
+        elif SYSTEM == "Windows":
+            yield from _windows_candidates(uri)
     elif SYSTEM == "Windows":
         yield from _windows_candidates(uri)
     elif SYSTEM == "Darwin":

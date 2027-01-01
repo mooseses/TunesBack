@@ -123,6 +123,12 @@ jobs:
         if: matrix.platform != 'linux'
         run: pip install . pyinstaller
 
+      - name: Test a share with a drive letter (Windows)
+        if: matrix.platform == 'windows'
+        run: |
+          pip install pytest hypothesis
+          pytest -v tests/test_drives.py -k "on_windows_itself" -p no:cacheprovider
+
       # Linux builds bundle Qt and QtWebEngine (pip wheels) rather than relying on
       # the system's WebKitGTK. The apt packages are what Qt needs at run time
       # plus the virtual display used by the smoke test.
