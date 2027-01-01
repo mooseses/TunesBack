@@ -284,6 +284,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist\TunesBack -DestinationPath "out\TunesBack-Windows-v$env:V_PEP440-x64-portable.zip"
 
+      - name: Smoke test of the installer, over 1.2.0 (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: ./packaging/smoke/windows_upgrade.ps1 -Installer "out\TunesBack-Windows-v$env:V_PEP440-x64.exe"
+
       # ========== Linux: deb, rpm, Arch package, AppImage, tarball ==========
       - name: Create Linux packages
         if: matrix.platform == 'linux'
