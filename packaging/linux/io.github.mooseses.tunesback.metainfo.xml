@@ -6,7 +6,7 @@
   <name>TunesBack</name>
   <summary>Year-in-review statistics for your music library</summary>
   <developer id="io.github.mooseses">
-    <name>Peter Jin</name>
+    <name>mooseses</name>
   </developer>
   <description>
     <p>
@@ -24,6 +24,11 @@
     <binary>tunesback</binary>
   </provides>
   <releases>
+    <release version="2.0.0" date="2027-01-01">
+      <description>
+        <p>A rebuilt TunesBack: foobar2000, Rockbox, Plex, Last.fm, ListenBrainz, Spotify and more next to iTunes and Apple Music, several sources in one recap, an Overview you arrange yourself, your listening by hour and day, and new Wrapped cards.</p>
+      </description>
+    </release>
     <release version="2.0.0~rc2" date="2027-01-01" type="development">
       <description>
         <p>Fixes: the Overview's listening age tile is back in its place, its bar charts are to scale, and the icon on Wrapped cards has no dark edge.</p>

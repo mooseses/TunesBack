@@ -7,7 +7,7 @@
 
 A yearly recap of the music you own and the music you stream, created entirely on your computer.
 
-[![Latest release](https://img.shields.io/github/v/release/mooseses/TunesBack?include_prereleases&label=download)](https://github.com/mooseses/TunesBack/releases)
+[![Latest release](https://img.shields.io/github/v/release/mooseses/TunesBack?label=download)](https://github.com/mooseses/TunesBack/releases)
 [![Build](https://github.com/mooseses/TunesBack/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mooseses/TunesBack/actions/workflows/build.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
@@ -23,9 +23,6 @@ A yearly recap of the music you own and the music you stream, created entirely o
 </p>
 
 Streaming services summarize the year of their own listeners, whereas a personal library, an iPod or a combination of several apps usually receives no such summary. TunesBack closes this gap. The application reads your iTunes or Apple Music library, foobar2000, Rockbox players, Plex, Last.fm, ListenBrainz, Spotify and many other apps, and it presents your top songs, artists, albums and genres for any period. Several sources can be combined, and a listen that appears in more than one of them is counted once.
-
-> [!NOTE]
-> Version 2.0 is currently available as a release candidate. Please [report any problem](https://github.com/mooseses/TunesBack/issues/new/choose) that you encounter before the final release.
 
 ## Features
 

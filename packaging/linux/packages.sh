@@ -45,7 +45,7 @@ done
 
 COMMON=(
   -s dir -C "$ROOT" -n tunesback
-  --license GPL-3.0-only --vendor "Peter Jin" --maintainer "Peter Jin <noreply@github.com>"
+  --license GPL-3.0-only --vendor "mooseses" --maintainer "mooseses <noreply@github.com>"
   --url https://github.com/mooseses/TunesBack
   --description "Year-in-review statistics for your music library"
   --after-install "$LINUX/after-install.sh" --after-remove "$LINUX/after-install.sh"

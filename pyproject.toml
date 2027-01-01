@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tunesback"
-version = "2.0.0rc2"
+version = "2.0.0"
 description = "Year-in-review statistics for your music library"
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [{ name = "Peter Jin" }]
+authors = [{ name = "mooseses" }]
 requires-python = ">=3.10"
 dependencies = [
   "pywebview>=5.0",
