@@ -2,9 +2,9 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
-## 2.0.0b5
+## 2.0.0rc1
 
-**TunesBack 2.0 Beta 5.** Music on a network drive, also in the Flatpak on KDE, and Wrapped cards with options. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+**TunesBack 2.0 Release Candidate 1.** Music on a network drive, also in the Flatpak on KDE, and Wrapped cards with options. The betas end here: if nothing serious turns up, this becomes 2.0. Please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
 
 ### New
 

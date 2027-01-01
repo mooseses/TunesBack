@@ -500,6 +500,20 @@ def test_quick_changes_to_a_card_are_all_saved(page, app, browser):
     assert not page.problems, page.problems
 
 
+def test_an_update_says_what_kind_of_version_it_is(page):
+    page.route("**/api/check_updates", lambda route: route.fulfill(json={
+        "current": "1.0", "available": True, "version": "2.0.0 Release Candidate 1", "tag": "v2.0.0-rc.1", "prerelease": True,
+        "url": "https://example.org", "download": None, "notes": "", "published": "2026-09-01T10:00:00Z"}))
+    page.get_by_role("button", name="Settings").click()
+    page.get_by_role("button", name="About TunesBack").click()
+    page.get_by_role("button", name="Check for Updates").click()
+    sync_api.expect(page.locator(".update-head")).to_contain_text("TunesBack 2.0.0 Release Candidate 1 is available")
+    sync_api.expect(page.locator(".update-head small")).to_have_text("Pre-release · Sep 1, 2026")
+    page.unroute("**/api/check_updates")
+    page.keyboard.press("Escape")
+    assert not page.problems, page.problems
+
+
 def test_wrapped_shows_the_recap_you_just_made(page):
     """The browser keeps card images by their address: another recap's cards need their own."""
     page.locator('.nav-item[data-view="wrapped"]').click()

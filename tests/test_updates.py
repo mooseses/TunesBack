@@ -18,6 +18,8 @@ def test_tags_in_every_style_sort_properly():
 def test_spellings():
     s = spellings("2.0.0b1")
     assert (s["display"], s["tag"], s["deb"], s["pacman"], s["prerelease"]) == ("2.0.0 Beta 1", "v2.0.0-beta.1", "2.0.0~beta1", "2.0.0beta1", "true")
+    s = spellings("2.0.0rc1")
+    assert (s["display"], s["tag"], s["deb"], s["windows"], s["prerelease"]) == ("2.0.0 Release Candidate 1", "v2.0.0-rc.1", "2.0.0~rc1", "2.0.0.201", "true")
     s = spellings("2.1.0")
     assert (s["display"], s["tag"], s["deb"], s["windows"], s["prerelease"]) == ("2.1.0", "v2.1.0", "2.1.0", "2.1.0.999", "false")
 
@@ -52,6 +54,15 @@ def test_betas_see_betas_and_releases_see_releases(monkeypatch):
     assert updates.check("2.0.0", client=FakeClient(RELEASES)) == {"current": "2.0.0", "available": False}
     with pytest.raises(SourceError):
         updates.check("2.0.0", client=FakeClient({"message": "rate limited"}, status=403))
+
+
+def test_from_a_beta_to_the_release_candidate_to_the_release():
+    candidate = release("v2.0.0-rc.1", prerelease=True)
+    found = updates.check("2.0.0b4", client=FakeClient([candidate, release("v2.0.0-beta.4", prerelease=True)]))
+    assert found["version"] == "2.0.0 Release Candidate 1" and found["prerelease"]
+    assert updates.check("2.0.0rc1", client=FakeClient([candidate])) == {"current": "2.0.0 Release Candidate 1", "available": False}
+    assert updates.check("2.0.0rc1", client=FakeClient([release("v2.0.0"), candidate]))["version"] == "2.0.0"
+    assert not updates.check("1.2.0", client=FakeClient([candidate, release("1.2.0")]))["available"]
 
 
 def test_automatic_checks(tmp_path, monkeypatch):

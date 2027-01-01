@@ -1,6 +1,6 @@
 # TunesBack Privacy Policy
 
-*Effective December 31, 2026*
+*Effective January 1, 2027*
 
 ## Your music is nobody's business but yours.
 

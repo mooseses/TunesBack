@@ -99,7 +99,7 @@ PAGES = {
       <p class="lead" style="position:absolute;left:72px;top:392px;width:820px;font-size:30px">Stats and Wrapped cards for iTunes, Apple Music, Last.fm, ListenBrainz and Spotify.</p>
       <img class="shot" src="shots/overview-dark.jpg" style="position:absolute;left:150px;top:520px;width:1100px;transform:rotate(-4deg)">
       <div style="position:absolute;left:72px;bottom:60px;display:flex;gap:12px;align-items:center">
-        <span class="pill" style="box-shadow:0 10px 30px rgba(0,0,0,0.45)">TunesBack 2.0 Beta</span><span class="tag">Free</span><span class="tag">Mac · Windows · Linux</span></div>
+        <span class="pill" style="box-shadow:0 10px 30px rgba(0,0,0,0.45)">TunesBack 2.0</span><span class="tag">Free</span><span class="tag">Mac · Windows · Linux</span></div>
     """),
     # Wrapped cards, fanned out.
     "cards-portrait": ((1080, 1350), f"""

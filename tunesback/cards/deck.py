@@ -47,7 +47,7 @@ def normalize(deck: Optional[dict]) -> dict:
     out = dict(DEFAULT_DECK)
     if deck.get("format") in FORMATS:
         out["format"] = deck["format"]
-    elif deck.get("format") == "square":  # until 2.0 Beta 5, when 4:5 and 4:3 replaced it
+    elif deck.get("format") == "square":  # until 2.0 RC 1, when 4:5 and 4:3 replaced it
         out["format"] = "portrait"
     if deck.get("theme") in (*THEME_IDS, "mix"):
         out["theme"] = deck["theme"]

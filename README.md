@@ -20,7 +20,7 @@ ListenBrainz and Spotify, worked out entirely on your computer.
   <img src="./docs/screenshots/overview-dark.jpg" alt="The Overview: tiles with listening time, plays, top artist, song and album, top artists and genres" width="100%">
 </p>
 
-> **TunesBack 2.0 is in beta.** It's a complete rewrite of 1.x, with more sources, an Overview you arrange
+> **TunesBack 2.0 is a release candidate:** if nothing serious turns up, it becomes the final version. It's a complete rewrite of 1.x, with more sources, an Overview you arrange
 > yourself and shareable Wrapped cards. Please [report anything that looks wrong](https://github.com/mooseses/TunesBack/issues/new/choose).
 
 ## Why TunesBack?
@@ -35,7 +35,7 @@ same listen twice.
 
 ## Download
 
-Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/releases)**. Betas are marked "Pre-release".
+Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/releases)**. Betas and release candidates are marked "Pre-release".
 
 | System | File | |
 |---|---|---|
@@ -51,7 +51,7 @@ Get the latest version from **[Releases](https://github.com/mooseses/TunesBack/r
 - **Which Mac?** Apple menu → About This Mac: "Chip: Apple M…" is Apple silicon, "Processor: Intel…" is Intel.
 - **macOS, first launch:** the app isn't notarized yet, so macOS asks first. Open **System Settings → Privacy & Security** and choose **Open Anyway**.
 - **Linux:** every package brings its own Qt, so it doesn't depend on your system's web view. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). The Flatpak uses Flathub's `org.freedesktop.Platform` 26.08 runtime. On KDE, a Flatpak can't see the network drives your system connects, so if your library or songs are on one, TunesBack signs in to it itself: press **Connect** and enter the user name and password you have there.
-- **Updates:** TunesBack checks GitHub once a day and offers new versions; you can also use **About TunesBack → Check for Updates**. Betas are offered to beta users, or to anyone who turns on **Settings → Get beta versions**.
+- **Updates:** TunesBack checks GitHub once a day and offers new versions; you can also use **About TunesBack → Check for Updates**. Betas and release candidates are offered to people who already use one, or to anyone who turns on **Settings → Get beta versions**.
 
 ## Features
 

@@ -14,7 +14,7 @@ export const POLICIES = {
   plex: { name: "Plex", url: "https://www.plex.tv/about/privacy-legal/" },
   github: { name: "GitHub", url: "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" },
 };
-const EFFECTIVE = "December 31, 2026";
+const EFFECTIVE = "January 1, 2027";
 
 /** A link that opens in the system browser (the desktop window can't navigate away). */
 export function externalLink(url, ...children) {
@@ -119,7 +119,7 @@ export function updateCard(result, { skippable = false } = {}) {
   return h("div.update-card",
     h("div.update-head",
       h("b", `TunesBack ${result.version} is available`),
-      h("small.muted", [result.prerelease ? "Beta" : "", published].filter(Boolean).join(" · "))),
+      h("small.muted", [result.prerelease ? "Pre-release" : "", published].filter(Boolean).join(" · "))),
     result.notes && h("div.update-notes", notesLines(result.notes)),
     h("div.update-actions",
       result.download && h("button.btn.btn-primary", { onclick: () => openLink(result.download) }, icon("download"), "Download"),
