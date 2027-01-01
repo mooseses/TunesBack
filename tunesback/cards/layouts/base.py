@@ -106,7 +106,7 @@ class Ctx:
     def footer(self) -> float:
         """TunesBack's mark at the bottom. Returns the y content should stay above."""
         size, y = self.mark, self.mark_y
-        self.c.image(_icon(), self.m, y, size, size, radius=size * 0.22)
+        self.c.image(_icon(), self.m, y, size, size)
         block = fit("TunesBack", self.t.title(self.s(30, 26, 28)), 300)
         self.c.draw_block(block, self.m + size + 16, y + (size - block.cap_height) / 2)
         return self.bottom

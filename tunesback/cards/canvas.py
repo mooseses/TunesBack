@@ -328,6 +328,9 @@ class _Art:
         mask = _mask(w, h, round(self.radius * scale), self.round)
         if self.opacity < 1:
             mask = mask.point(lambda v: round(v * self.opacity))
+        if art.mode == "RGBA":  # see-through in places, like the corners of TunesBack's icon
+            mask = ImageChops.multiply(mask, art.getchannel("A"))
+            art = art.convert("RGB")
         target.paste(art, (x, y), mask)
 
 
@@ -349,7 +352,7 @@ def _cast_shadow(target: Image.Image, x: int, y: int, w: int, h: int, radius: in
 
 def _cover(img: Image.Image, w: int, h: int) -> Image.Image:
     """The image cropped to w:h and scaled to w×h."""
-    src = img.convert("RGB")
+    src = img if img.mode == "RGBA" else img.convert("RGB")
     ratio = w / h
     sw, sh = src.size
     if sw / sh > ratio:

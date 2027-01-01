@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from tunesback.cards import CardChoice, build_data, catalog, draw, normalize, plan
-from tunesback.cards.canvas import Canvas
+from tunesback.cards.canvas import Backdrop, Canvas
 from tunesback.cards.data import Item
 from tunesback.cards.deck import lay_out
 from tunesback.cards.fonts import FontSpec, text_width
@@ -202,8 +202,10 @@ class Measured(Canvas):
 
     def image(self, img, x, y, w, h, **kwargs):
         super().image(img, x, y, w, h, **kwargs)
-        if w > 50:  # not TunesBack's mark
+        if w > 50:
             self.pictures.append((x, y, w, h))
+        else:
+            self.mark = (x, y, w, h)  # TunesBack's icon
 
     def find(self, text: str) -> Text:
         return next(t for t in self.texts if t.text.casefold() == text.casefold())
@@ -246,6 +248,18 @@ def test_nothing_overlaps_or_leaves_the_margins(fmt, variant):
                     if min(a.right, b.right) - max(a.left, b.left) > 1 and min(a.low, b.low) - max(a.top, b.top) > 1:
                         wrong.append(f"{where}: {a.text!r} is over {b.text!r}")
     assert not wrong, "\n".join(wrong[:40])
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.5, 0.3])
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_tunesbacks_mark_has_no_dark_edge(fmt, scale):
+    canvas = measured("top_songs", "list", full_data(), fmt=fmt)
+    canvas.backdrop = Backdrop(("#808080",))
+    x, y, size, _ = canvas.mark
+    red = canvas.render(scale).getchannel("R").crop([round(side * scale) for side in (x - 2, y - 2, x + size + 2, y + size + 2)])
+    lowest, highest = red.getextrema()
+    assert highest == 255, "the icon is there"
+    assert lowest >= 0x80 - 1, "it's red and white, so nothing is darker than the grey behind it"
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
