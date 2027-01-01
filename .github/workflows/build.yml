@@ -245,7 +245,7 @@ jobs:
           AppName=TunesBack
           AppVersion=$env:V_DISPLAY
           VersionInfoVersion=$env:V_WINDOWS
-          AppPublisher=Peter Jin
+          AppPublisher=mooseses
           AppPublisherURL=https://github.com/mooseses/TunesBack
           AppUpdatesURL=https://github.com/mooseses/TunesBack/releases
           DefaultDirName={autopf}\TunesBack
@@ -266,6 +266,25 @@ jobs:
 
           [InstallDelete]
           Type: filesandordirs; Name: "{app}\_internal"
+          ; What TunesBack 1.x installed, if it's there. It goes by flutter_windows.dll, so that comes last.
+          Type: filesandordirs; Name: "{app}\DLLs"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: filesandordirs; Name: "{app}\Lib"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: filesandordirs; Name: "{app}\site-packages"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: filesandordirs; Name: "{app}\data\flutter_assets"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: filesandordirs; Name: "{app}\data\app.so"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: filesandordirs; Name: "{app}\data\icudtl.dat"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: dirifempty; Name: "{app}\data"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\msvcp140.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\python3.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\python312.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\vcruntime140.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\vcruntime140_1.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\screen_retriever_windows_plugin.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\serious_python_windows_plugin.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\url_launcher_windows_plugin.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\window_manager_plugin.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\window_to_front_plugin.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
+          Type: files; Name: "{app}\flutter_windows.dll"; Check: FileExists(ExpandConstant('{app}\flutter_windows.dll'))
 
           [Icons]
           Name: "{group}\TunesBack"; Filename: "{app}\tunesback.exe"
@@ -283,6 +302,11 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist\TunesBack -DestinationPath "out\TunesBack-Windows-v$env:V_PEP440-x64-portable.zip"
+
+      - name: Smoke test of the installer, over 1.2.0 (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: ./packaging/smoke/windows_upgrade.ps1 -Installer "out\TunesBack-Windows-v$env:V_PEP440-x64.exe"
 
       # ========== Linux: deb, rpm, Arch package, AppImage, tarball ==========
       - name: Create Linux packages

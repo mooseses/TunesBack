@@ -2,6 +2,36 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0
+
+**TunesBack 2.0.** The biggest update so far, rebuilt from the ground up: many more places your music comes from, an Overview you arrange yourself, and new Wrapped cards. It's free and open source, and your music and your history stay on your computer.
+
+### New since 1.2
+
+- **Much more than iTunes.** foobar2000, Rockbox players, Plex, Last.fm, ListenBrainz and Spotify's listening history download, next to iTunes and Apple Music. *Others* reads Strawberry, Clementine, Rhythmbox, Kodi, MusicBee, MediaMonkey, Navidrome and Jellyfin, or a file you exported from any other app.
+- **Several sources in one recap.** Their plays add up, and a play that more than one of them noted counts once. If one of them doesn't have the period you chose, TunesBack says so.
+- **No more exporting for every recap.** TunesBack notes your iTunes play counts each time it opens, and works out what you played in between. Your older exports still count: add them to go further back.
+- **An Overview you arrange yourself,** from tiles in several sizes.
+- **When you listen:** by hour and weekday, month by month, your longest streak, your busiest day and the artists you discovered, for sources that keep the time of each play.
+- **New Wrapped cards:** several layouts for each, nine themes, Shuffle, and your own touch on every card, as a story (9:16), portrait (4:5) or landscape (4:3).
+- **Listening age has a page of its own,** counts everything you've ever played, and explains itself with your own numbers.
+- **Missing covers explained.** When the drive your songs are on isn't connected, TunesBack tells you and helps you connect it.
+- **At home on every system:** Liquid Glass on macOS Tahoe, Mica on Windows 11, and the global menu on KDE Plasma.
+- **More downloads:** Linux (`.deb`, `.rpm`, Arch, Flatpak and AppImage), and a portable version for Windows.
+- **Update checks,** once a day, which you can turn off in Settings.
+
+### Coming from 1.2
+
+- Install it over 1.2; on Windows, the installer removes the old version's files. The first start takes you through choosing your music apps, because 1.2 didn't remember your library.
+- Your listening age may differ from the one in 1.2, which looked at the period you chose.
+- TunesBack now goes online for the accounts you connect, for their covers and to check for updates. It still collects nothing. The [privacy policy](https://github.com/mooseses/TunesBack/blob/main/PRIVACY.md) lists everything it connects to.
+
+### Good to know
+
+- foobar2000, MusicBee and MediaMonkey are read from the files they write, and haven't been tried with the real apps yet. If yours looks wrong, please [say so](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+What changed during the betas is in the [changelog](https://github.com/mooseses/TunesBack/blob/main/CHANGELOG.md).
+
 ## 2.0.0rc2
 
 **TunesBack 2.0 Release Candidate 2.** Fixes for what turned up in the first one, two of them for Windows. If nothing serious turns up now, this becomes 2.0. Please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
