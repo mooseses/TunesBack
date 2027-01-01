@@ -650,9 +650,13 @@ def test_whether_a_library_scrobbles(page, app, browser):
     assert count(page.locator(".kpi", has=page.locator(".label", has_text=re.compile("^Plays$", re.I))).locator(".value").inner_text()) > once
     page.locator('.nav-item[data-view="setup"]').click()
     adding_up.get_by_role("button", name="Yes").click()
-    source_in_form(page, "iTunes").click()
+    # A click is saved a moment later. Waiting for its own save: the last one mustn't undo what's set below.
+    def saved(left_out):
+        return lambda r: "update_settings" in r.url and len(r.request.post_data_json["changes"]["recap"]["without"]) == left_out
+    with page.expect_response(saved(left_out=1)):
+        source_in_form(page, "iTunes").click()
     expect(adding_up).to_have_text("Plays from Last.fm, ListenBrainz, and Spotify add up. A play that's in more than one of them counts once.")
-    with page.expect_response(lambda r: "update_settings" in r.url):  # a click is saved a moment later
+    with page.expect_response(saved(left_out=0)):
         source_in_form(page, "iTunes").click()
     assert not page.problems, page.problems
 
