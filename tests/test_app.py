@@ -6,10 +6,11 @@ import time
 
 import pytest
 
+from tunesback.app import api as api_module
 from tunesback.app import launch
 from tunesback.app.api import Api
 from tunesback.app.menu import SEPARATOR, menu_for, menu_json
-from tunesback.app.settings import Settings
+from tunesback.app.settings import Settings, where_it_is
 
 
 def test_menu_has_no_stray_separators_and_hides_quit_on_macos():
@@ -19,6 +20,14 @@ def test_menu_has_no_stray_separators_and_hides_quit_on_macos():
             assert all(not (a is SEPARATOR and b is SEPARATOR) for a, b in zip(entries, entries[1:]))
     commands = lambda p: {i["command"] for m in menu_json(p) for i in m["items"] if i}
     assert "quit" in commands("windows") and "quit" not in commands("macos")
+
+
+def test_the_stores_version_has_no_update_check_in_its_menu():
+    commands = lambda menu: [i["command"] for m in menu for i in m["items"] if i]
+    assert "check_updates" in commands(menu_json("windows"))
+    store = menu_json("windows", from_store=True)
+    assert set(commands(menu_json("windows"))) - set(commands(store)) == {"check_updates"}
+    assert all(m["items"][0] and m["items"][-1] for m in store)
 
 
 def test_menu_shortcuts_are_unique():
@@ -39,6 +48,29 @@ def test_window_actions_without_a_window(tmp_path):
     assert "error" in api.call("window_minimize", {})
     assert "error" in api.call("restart", {})
     assert api.call("state", {})["desktop"] is False
+
+
+def test_the_log_folder_is_shown_where_other_programs_find_it(tmp_path, monkeypatch):
+    """Windows keeps what the Microsoft Store's version writes in a folder of its own, which only
+    TunesBack itself sees in the usual place. A link stands in for that here."""
+    (tmp_path / "package" / "Logs").mkdir(parents=True)
+    (tmp_path / "package" / "Logs" / "tunesback.log").touch()
+    try:
+        (tmp_path / "usual").symlink_to(tmp_path / "package", target_is_directory=True)
+    except OSError:
+        pytest.skip("no links here")
+    monkeypatch.setattr(api_module, "log_dir", lambda: tmp_path / "usual" / "Logs")
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    assert where_it_is(tmp_path / "usual" / "Logs") == tmp_path / "usual" / "Logs"  # elsewhere, a folder is where it says
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    opened = []
+    monkeypatch.setattr(launch, "open_folder", opened.append)
+    api = Api(Settings(tmp_path / "s.json"), thumbnail_dir=tmp_path / "t", store_path=tmp_path / "l.sqlite")
+    there = os.path.realpath(tmp_path / "package" / "Logs")
+    assert api.call("state", {})["log_dir"] == there
+    api.call("open_logs", {})
+    assert opened == [there]
+    api.store.close()
 
 
 def test_relaunch_command(monkeypatch):

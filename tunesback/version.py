@@ -90,6 +90,7 @@ def spellings(text: str) -> dict[str, str]:
         "deb": f"{base}~{pre}" if pre else base,  # "~" sorts before the final release
         "rpm": f"{base}~{pre}" if pre else base,
         "pacman": f"{base}{pre}",  # pacman puts "2.0.0beta1" before "2.0.0"
+        "store": ".".join(map(str, (v.release + (0, 0, 0))[:3])) + ".0",  # the Microsoft Store sets the last one itself
         "windows": ".".join(map(str, (v.release + (0, 0, 0))[:3])) + f".{_RANK.get(v.stage, 3) * 100 + v.num if v.stage else 999}",
         "prerelease": "true" if v.prerelease else "false",
     }

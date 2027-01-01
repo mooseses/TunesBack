@@ -4,6 +4,8 @@ Betas see newer betas and releases; releases see only releases, unless you ask
 for betas. The download offered is the one for this computer: the right Mac
 architecture, the Windows installer, or the same kind of Linux package.
 """
+import ctypes
+import functools
 import logging
 import os
 import platform
@@ -20,6 +22,16 @@ log = logging.getLogger(__name__)
 API = "https://api.github.com"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 NOTES_LIMIT = 4000
+
+
+@functools.lru_cache(maxsize=None)
+def from_store() -> bool:
+    """Whether this copy came from the Microsoft Store, which then also updates it. Only that
+    version is a package with a name of its own (packaging/windows_store.py)."""
+    if platform.system() != "Windows" or not getattr(sys, "frozen", False):
+        return False
+    no_package = 15700  # APPMODEL_ERROR_NO_PACKAGE
+    return ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(ctypes.c_uint32(0)), None) != no_package
 
 
 def install_kind() -> Optional[str]:

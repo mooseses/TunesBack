@@ -79,7 +79,7 @@ function aboutPage() {
         h("p.about-promise", icon("shield"), h("span", h("b", "Collects no data."), " Your music and listening history stay on this computer.")),
         h("p.about-legal", "© mooseses and contributors", h("br"), "Free software under the GNU General Public License v3"),
         h("div.about-buttons",
-          h("button.btn", { onclick: (e) => checkForUpdates(e.currentTarget) }, "Check for Updates…"),
+          !state.info?.from_store && h("button.btn", { onclick: (e) => checkForUpdates(e.currentTarget) }, "Check for Updates…"),
           h("button.btn", { onclick: () => show(privacyPage({ back: true }), "forward") }, "Privacy Policy"),
           h("button.btn", {
             onclick: () => (state.info?.desktop ? call("open_website") : window.open(WEBSITE, "_blank", "noreferrer")),
@@ -188,7 +188,7 @@ export function privacyPolicy() {
           + "and TunesBack never sees your password. Only the Flatpak on KDE has to sign in itself: it keeps your user name and password "
           + "on this computer, the password encrypted with a key from your system's password store, and only uses them to sign in to that drive."),
         h("li", h("b", "GitHub"), ": to see whether there's a newer TunesBack, once a day and when you press Check for Updates. "
-          + "Nothing about you is sent; turn the daily check off in Settings.")),
+          + "Nothing about you is sent; turn the daily check off in Settings. The version from the Microsoft Store doesn't ask: the Store updates it.")),
       h("p", "These requests go straight from your computer to those services. Like any website, they can see things such as your IP address "
         + "and what was asked for, and their own privacy policies decide what happens next. ",
       h("b", "TunesBack can't control what they collect"), ", so please read their policies before you connect:"),

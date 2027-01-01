@@ -42,7 +42,7 @@ from ..sources.plays import Play, SourceError, SourceRemoved, Stopped, sync_hist
 from ..stats.listening_age import ListeningAge
 from ..stats.report import Report, build_report
 from . import connect, devtools, launch
-from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir
+from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir, where_it_is
 from .sign_ins import SignIns
 
 if TYPE_CHECKING:
@@ -147,7 +147,8 @@ class Api:
             "desktop": self.window is not None,
             "window": self.window.info() if self.window else None,
             "settings": self.settings.as_dict(),
-            "log_dir": str(log_dir()),
+            "from_store": updates.from_store(),
+            "log_dir": str(where_it_is(log_dir(), "tunesback.log")),
         }
 
     def update_settings(self, changes: dict) -> dict:
@@ -223,10 +224,10 @@ class Api:
         return {"ok": True}
 
     def open_logs(self) -> dict:
-        path = log_dir()
-        path.mkdir(parents=True, exist_ok=True)
-        launch.open_folder(str(path))
-        return {"path": str(path)}
+        log_dir().mkdir(parents=True, exist_ok=True)
+        path = str(where_it_is(log_dir(), "tunesback.log"))
+        launch.open_folder(path)
+        return {"path": path}
 
     # --- choosing files ---
 
@@ -967,8 +968,10 @@ class Api:
         db = self._store_path
         return {
             "versions": devtools.versions(self.window.info().get("backend") if self.window else None),
-            "paths": {"Settings": str(config_dir()), "Library database": str(db), "Logs": str(log_dir()),
-                      "Thumbnails": str(self._thumb_dir), "Covers": str(artwork.REMOTE_CACHE)},
+            "paths": {"Settings": str(where_it_is(config_dir(), "settings.json")), "Library database": str(where_it_is(db.parent, db.name) / db.name),
+                      "Logs": str(where_it_is(log_dir(), "tunesback.log")),
+                      "Thumbnails": str(where_it_is(self._thumb_dir)),
+                      "Covers": str(where_it_is(artwork.REMOTE_CACHE))},
             "database": {**self.store.stats(), "size": db.stat().st_size if db.exists() else 0},
             "caches": {"thumbnails": devtools.folder_size(self._thumb_dir),
                        "covers": devtools.folder_size(artwork.REMOTE_CACHE) if artwork.REMOTE_CACHE else 0,
@@ -1064,7 +1067,10 @@ class Api:
 
     def check_updates(self, automatic: bool = False) -> dict:
         """Ask GitHub for a newer release. Automatic checks (on start-up) happen at most once a
-        day, only when turned on, keep quiet about errors and about a release you skipped."""
+        day, only when turned on, keep quiet about errors and about a release you skipped.
+        The Microsoft Store updates its own version, which therefore never asks."""
+        if updates.from_store():
+            return {"checked": False}
         if automatic and (not self.settings["update_check"]
                           or time.time() - self.settings["update_last"] < self.UPDATE_EVERY):
             return {"checked": False}

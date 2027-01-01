@@ -2,6 +2,22 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.1
+
+**TunesBack 2.0.1.** A fix for Linux, and a version for the Microsoft Store.
+
+### New
+
+- **TunesBack is on its way to the Microsoft Store.** That version is the same app, except that the Store installs its updates, so it has no update check of its own. If you already use TunesBack on Windows, it picks up your library and settings.
+
+### Fixed
+
+- **Linux: TunesBack opens on systems without the `libxkbcommon-x11` library.** No window opened there. TunesBack now brings the library along, and uses it only where yours is missing.
+
+### Privacy policy
+
+- It now says that the Microsoft Store's version doesn't ask GitHub for updates. Nothing else changed.
+
 ## 2.0.0
 
 **TunesBack 2.0.** The biggest update so far, rebuilt from the ground up: many more places your music comes from, an Overview you arrange yourself, and new Wrapped cards. It's free and open source, and your music and your history stay on your computer.

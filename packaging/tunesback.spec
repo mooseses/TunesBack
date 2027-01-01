@@ -52,7 +52,12 @@ if sys.platform.startswith("linux"):
     from_system = re.compile(
         r"^lib(stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|glapi|gbm|drm|wayland-[a-z]+|fontconfig|freetype"
         r"|harfbuzz|expat|z|xcb|X11|X11-xcb|asound|dbus-1|xkbcommon|xkbcommon-x11)\.so(\.|$)")
-    a.binaries = [entry for entry in a.binaries if "/" in entry[0] or not from_system.match(entry[0])]
+    # Except that not every system has libxkbcommon-x11, and Qt opens no window on X11 without it. It and
+    # libxkbcommon come along as spares (prepare_keyboard_libraries() in tunesback/app/window.py).
+    spare = [(f"spare/{name}", source, kind) for name, source, kind in a.binaries
+             if re.match(r"^libxkbcommon(-x11)?\.so\.0$", name)]
+    assert len(spare) == 2, f"libxkbcommon and libxkbcommon-x11 aren't both here: {spare}"
+    a.binaries = [entry for entry in a.binaries if "/" in entry[0] or not from_system.match(entry[0])] + spare
 pyz = PYZ(a.pure)
 
 exe = EXE(

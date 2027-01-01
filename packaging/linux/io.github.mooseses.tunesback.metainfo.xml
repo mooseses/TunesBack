@@ -24,6 +24,11 @@
     <binary>tunesback</binary>
   </provides>
   <releases>
+    <release version="2.0.1" date="2027-01-01">
+      <description>
+        <p>TunesBack opens on Linux systems without the libxkbcommon-x11 library.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2027-01-01">
       <description>
         <p>A rebuilt TunesBack: foobar2000, Rockbox, Plex, Last.fm, ListenBrainz, Spotify and more next to iTunes and Apple Music, several sources in one recap, an Overview you arrange yourself, your listening by hour and day, and new Wrapped cards.</p>

@@ -22,6 +22,7 @@ def test_spellings():
     assert (s["display"], s["tag"], s["deb"], s["windows"], s["prerelease"]) == ("2.0.0 Release Candidate 1", "v2.0.0-rc.1", "2.0.0~rc1", "2.0.0.201", "true")
     s = spellings("2.1.0")
     assert (s["display"], s["tag"], s["deb"], s["windows"], s["prerelease"]) == ("2.1.0", "v2.1.0", "2.1.0", "2.1.0.999", "false")
+    assert s["store"] == "2.1.0.0"  # the Microsoft Store keeps the last number for itself
 
 
 class FakeClient:
@@ -90,3 +91,21 @@ def test_automatic_checks(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "check", offline)
     assert api.call("check_updates", {}) == {"error": "Couldn't reach GitHub."}
     api.store.close()
+
+
+def test_the_store_updates_its_own_version(tmp_path, monkeypatch):
+    """TunesBack from the Microsoft Store doesn't ask GitHub, and doesn't offer to."""
+    def ask(betas=None):
+        raise AssertionError("asked GitHub")
+    monkeypatch.setattr(updates, "check", ask)
+    monkeypatch.setattr(updates, "from_store", lambda: True)
+    api = Api(Settings(tmp_path / "settings.json"), thumbnail_dir=tmp_path / "t", store_path=tmp_path / "lib.sqlite")
+    assert api.call("state", {})["from_store"] is True
+    assert api.call("check_updates", {"automatic": True}) == {"checked": False}
+    assert api.call("check_updates", {}) == {"checked": False}
+
+
+def test_other_versions_arent_from_the_store(tmp_path):
+    assert updates.from_store() is False
+    api = Api(Settings(tmp_path / "settings.json"), thumbnail_dir=tmp_path / "t", store_path=tmp_path / "lib.sqlite")
+    assert api.call("state", {})["from_store"] is False

@@ -31,11 +31,13 @@ def _run_window(settings: Settings, debug: bool) -> bool:
     """Returns False if no native webview is available on this system."""
     try:
         import webview
-        from .app.window import DesktopWindow, preferred_gui, prepare_file_dialogs, prepare_qt_sandbox
+        from .app.window import (DesktopWindow, preferred_gui, prepare_file_dialogs, prepare_keyboard_libraries,
+                                 prepare_qt_sandbox)
     except ImportError as e:
         log.warning("pywebview is not installed (%s)", e)
         return False
 
+    prepare_keyboard_libraries()
     gui = preferred_gui()
     if gui == "qt":
         prepare_qt_sandbox()

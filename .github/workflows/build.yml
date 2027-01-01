@@ -303,6 +303,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist\TunesBack -DestinationPath "out\TunesBack-Windows-v$env:V_PEP440-x64-portable.zip"
 
+      # Uploaded by hand in Partner Center: Windows installs it nowhere before Microsoft has signed it.
+      - name: Pack for the Microsoft Store
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: python packaging/windows_store.py dist\TunesBack "store\TunesBack-Microsoft-Store-v$env:V_PEP440.msix"
+
+      - name: Smoke test of the Microsoft Store package
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # As on a computer that never had TunesBack: Windows then keeps the package's files in a folder of its own.
+          Remove-Item "$env:APPDATA\TunesBack", "$env:LOCALAPPDATA\TunesBack" -Recurse -Force -ErrorAction Ignore
+          ./packaging/smoke/windows_store.ps1 -Package "store\TunesBack-Microsoft-Store-v$env:V_PEP440.msix"
+
       - name: Smoke test of the installer, over 1.2.0 (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -322,6 +336,13 @@ jobs:
           tunesback --selftest deb-cards.jpg && test -s deb-cards.jpg
           APPIMAGE_EXTRACT_AND_RUN=1 ./out/*.AppImage --version
           sudo apt-get remove -y tunesback
+
+      # Not every system has it, and the AppImage and the tarball can't ask for it. They bring their own.
+      - name: Smoke test without libxkbcommon-x11 (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo dpkg --remove --force-depends libxkbcommon-x11-0
+          packaging/smoke/linux.sh dist/TunesBack/tunesback
 
       # One download per file (named after it), so nobody has to fetch every package at once.
       - uses: actions/upload-artifact@v4
@@ -343,6 +364,14 @@ jobs:
         with:
           name: TunesBack-Windows-v${{ env.V_PEP440 }}-x64-portable.zip
           path: out/*.zip
+          if-no-files-found: error
+          compression-level: 0
+      # Not named "TunesBack-…", which would put it among the release's downloads.
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'windows'
+        with:
+          name: Microsoft-Store-v${{ env.V_PEP440 }}
+          path: store/*.msix
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4

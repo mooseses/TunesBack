@@ -577,6 +577,33 @@ def test_an_update_says_what_kind_of_version_it_is(page):
     assert not page.problems, page.problems
 
 
+def test_the_stores_version_leaves_updates_to_the_store(app, browser):
+    page = open_page(browser, app[0])
+    asked = []
+    page.on("request", lambda r: "check_updates" in r.url and asked.append(r.url))
+
+    def from_store(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "from_store": True})
+
+    def settings():
+        page.get_by_role("button", name="Settings").click()
+        sync_api.expect(page.get_by_text("Log files")).to_be_visible()
+        return [page.get_by_text(text).count() for text in ("Check for updates automatically", "Get beta versions")]
+
+    assert settings() == [1, 1]
+    page.route("**/api/state", from_store)
+    page.reload()
+    assert settings() == [0, 0]
+    page.shot("store-settings")
+    page.get_by_role("button", name="About TunesBack").click()
+    sync_api.expect(page.get_by_role("button", name="Privacy")).to_be_visible()
+    assert page.get_by_role("button", name="Check for Updates").count() == 0
+    page.shot("store-about")
+    assert not page.problems, page.problems
+    page.context.close()
+
+
 def test_wrapped_shows_the_recap_you_just_made(page):
     """The browser keeps card images by their address: another recap's cards need their own."""
     page.locator('.nav-item[data-view="wrapped"]').click()
