@@ -1,6 +1,6 @@
 name: Screenshots
-# Retakes the README and website screenshots (docs/screenshots) from the demo library, with real
-# album covers, and the promotional images for social media (docs/promo), and commits them to
+# Retakes the README's pictures (docs/readme) and the website's screenshots (docs/screenshots) from
+# the demo library, with real album covers, and the promotional images for social media (docs/promo), and commits them to
 # the branch it runs on.
 on:
   workflow_dispatch:
@@ -24,19 +24,22 @@ jobs:
         run: python packaging/demo/build_demo.py demo
       - name: Take the screenshots
         run: python packaging/demo/screenshots.py demo docs/screenshots
+      - name: Take the README's pictures
+        run: python packaging/demo/readme_pictures.py demo docs/readme
       - name: Make the promotional images
         run: python packaging/demo/promo.py demo docs/screenshots docs/promo
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: |
+            docs/readme/*.webp
             docs/screenshots/*.jpg
             docs/promo/*.png
       - name: Commit them
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots docs/promo
+          git add docs/readme docs/screenshots docs/promo
           git diff --cached --quiet && { echo "No changes"; exit 0; }
           git commit -m "Retake screenshots and promotional images from the demo library"
           git push

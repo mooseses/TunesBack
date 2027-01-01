@@ -1,10 +1,10 @@
-"""The README and website screenshots, taken from the demo library.
+"""The website's screenshots, taken from the demo library.
 
     python packaging/demo/screenshots.py DEMO_DIR OUT_DIR [--chromium PATH]
 
 DEMO_DIR comes from build_demo.py. Sets TunesBack up in a throwaway home with the demo library
-and listening history, runs it in browser mode and takes overview-dark, overview-light, charts,
-wrapped and age (JPEG, 2x) with Playwright.
+and listening history, runs it in browser mode and takes overview-dark, overview-light and
+age (JPEG, 2x) with Playwright.
 """
 import argparse
 import asyncio
@@ -29,7 +29,7 @@ def seed(demo: Path) -> None:
 
     api = Api(Settings())
     for action, params in [
-        ("add_library", {"path": str(demo / "Library.xml")}),
+        ("add_library", {"path": str(demo / "exports")}),
         *[("import_history", {"path": str(history)}) for history in sorted(demo.glob("Streaming_History_Audio_*.json"))],
         ("update_settings", {"changes": {"setup_done": True, "age_calculated": True, "age_overview": True, "age_cards": True}}),
     ]:
@@ -65,19 +65,6 @@ async def shoot(url: str, out: Path, chromium: str | None) -> None:
         await page.wait_for_timeout(800)
         await snap("overview-light")
         await page.emulate_media(color_scheme="dark")
-
-        await page.click(".nav-item[data-view=charts]")
-        await page.wait_for_timeout(2500)
-        await snap("charts")
-
-        await page.click(".nav-item[data-view=wrapped]")
-        await page.wait_for_selector(".card-tile img", timeout=120_000)
-        await page.wait_for_load_state("networkidle")
-        await page.wait_for_function("[...document.querySelectorAll('.card-tile img')].filter((i) => i.getBoundingClientRect().top < innerHeight)"
-                                     ".every((i) => i.complete && i.naturalWidth)",
-                                     timeout=120_000)
-        await page.wait_for_timeout(3000)
-        await snap("wrapped")
 
         await page.click(".nav-item[data-view=age]")
         await page.wait_for_timeout(800)
