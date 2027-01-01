@@ -197,6 +197,11 @@ jobs:
         shell: pwsh
         run: ./packaging/smoke/windows.ps1 -Exe dist\TunesBack\tunesback.exe -Fixtures tests\fixtures -Screenshots "${{ inputs.screenshots || 'false' }}"
 
+      - name: Smoke test of a downloaded copy (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: ./packaging/smoke/windows_portable.ps1 -Exe dist\TunesBack\tunesback.exe
+
       - name: Smoke test (macOS)
         if: matrix.platform == 'macos'
         run: python packaging/smoke/macos.py dist/TunesBack.app/Contents/MacOS/tunesback tests/fixtures "${{ inputs.screenshots || 'false' }}"
