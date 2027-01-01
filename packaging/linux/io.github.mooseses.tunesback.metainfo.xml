@@ -24,6 +24,11 @@
     <binary>tunesback</binary>
   </provides>
   <releases>
+    <release version="2.0.0~rc2" date="2027-01-01" type="development">
+      <description>
+        <p>Fixes: the Overview's listening age tile is back in its place, its bar charts are to scale, and the icon on Wrapped cards has no dark edge.</p>
+      </description>
+    </release>
     <release version="2.0.0~rc1" date="2027-01-01" type="development">
       <description>
         <p>Album covers and libraries on a network drive work in the Flatpak on KDE too, and keep working after you log in again. Wrapped cards have options, and come in portrait and landscape.</p>
