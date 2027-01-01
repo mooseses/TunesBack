@@ -85,5 +85,8 @@ python packaging/demo/readme_pictures.py demo docs/readme
 1. Change the version in `pyproject.toml` and `tunesback/__init__.py`.
 2. Add the corresponding section to `CHANGELOG.md`.
 3. Run the **Build** workflow on `main` with the option **Publish a release**, or push a tag such as `v2.0.0-rc.1`.
+4. Download the artifact **Microsoft-Store-v…** from the page of the workflow run, and upload the package in Partner Center as a new submission.
 
 The workflow builds every download, tests the Linux packages on Fedora and Arch Linux, and publishes the release with checksums and with notes from the changelog. Pre-release versions are published as pre-releases.
+
+The package for the Microsoft Store is not part of the release, since Windows installs the file only after Microsoft has signed it. The identity of the package in `packaging/windows_store.py` corresponds to the values in Partner Center. As the Store installs the updates of this version, TunesBack performs no update check when it runs from the package.
