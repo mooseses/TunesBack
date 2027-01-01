@@ -21,9 +21,9 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import urlsplit
 
-from .. import __version__, updates
+from .. import __version__, shares, updates
 from ..version import parse as parse_version
-from ..art import artwork, drives
+from ..art import artwork, drives, locations
 from ..art.artwork import ThumbnailCache
 from ..cards import CardChoice, CardData, build_data, catalog, draw, normalize, plan, resolve_theme
 from ..cards.layouts.base import FORMATS
@@ -43,6 +43,7 @@ from ..stats.listening_age import ListeningAge
 from ..stats.report import Report, build_report
 from . import connect, devtools, launch
 from .settings import FLAGS, Settings, cache_dir, config_dir, configure_logging, data_dir, log_dir
+from .sign_ins import SignIns
 
 if TYPE_CHECKING:
     from .window import DesktopWindow
@@ -94,13 +95,17 @@ class Api:
         self._render_times: deque = deque(maxlen=60)
         self._apply_flags()
         self.store = LibraryStore(self._store_path)
+        shares.FIND = connect.find
+        self._sign_ins = SignIns(self._store_path.with_name("shares.json"))
+        if connect.by_itself():
+            self._sign_ins.load()
         self._migrate_snapshot_folder()
 
     # --- dispatch ---
 
     ACTIONS = frozenset({
         "state", "update_settings", "open_logs", "open_website", "open_url", "pick_folder", "pick_file", "progress", "cancel",
-        "catalog", "discover", "look_at_library", "add_library", "import_exports", "refresh_readings", "library", "remove_library",
+        "catalog", "discover", "look_at_library", "add_library", "move_library", "import_exports", "refresh_readings", "library", "remove_library",
         "missing_drives", "connect_drive",
         "add_account", "plex_sign_in", "plex_servers", "connect_plex", "import_history", "sync_sources", "set_lastfm_key",
         "dev_info", "dev_log", "dry_run_sync", "reset_sync", "forget_plays", "clear_caches",
@@ -338,28 +343,7 @@ class Api:
         if kind not in ("itunes", "musicbee", "foobar2000"):
             raise UserError("Unknown kind of library.")
         location = "network" if location == "network" else "local"
-        fmt = foobar2000 if kind == "foobar2000" else itunes_xml
-        if os.path.isdir(path):
-            if not fmt.scan_folder(path):
-                raise UserError("There are no foobar2000 statistics exports in that folder." if kind == "foobar2000"
-                                else "There are no library exports in that folder.")
-            mode = "folder"
-        elif os.path.isfile(path):
-            try:
-                with open(path, "rb") as f:
-                    header = f.read(16 * 1024)
-            except OSError as e:
-                raise UserError(f"Can't open that file: {e}") from e
-            if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
-                raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
-                                "Library → Playback Statistics → Export statistics.")
-            if kind != "foobar2000" and not itunes_xml.is_library_export(header):
-                raise UserError("That file isn't an iTunes or Apple Music library export.")
-            mode = "file"
-        else:
-            raise UserError("Can't find that file or folder. Is the drive connected?")
-
-        source = self.store.add_source(kind, mode, path, location)
+        source = self.store.add_source(kind, self._library_mode(path, kind), path, location)
         results = self.store.refresh(source["id"])
         errors = [r.error for r in results if r.status == "error"]
         readings = [r.reading for r in results if r.reading]
@@ -371,6 +355,29 @@ class Api:
         latest = max(readings, key=lambda r: r["date"])
         return {"source": self._source_json(source["id"]), "readings": len(readings),
                 "tracks": latest["track_count"], "plays": latest["total_plays"]}
+
+    @staticmethod
+    def _library_mode(path: str, kind: str) -> str:
+        """"folder" or "file": which of them the exports at a path are."""
+        fmt = foobar2000 if kind == "foobar2000" else itunes_xml
+        if shares.isdir(path):
+            if not fmt.scan_folder(path):
+                raise UserError("There are no foobar2000 statistics exports in that folder." if kind == "foobar2000"
+                                else "There are no library exports in that folder.")
+            return "folder"
+        if shares.isfile(path):
+            try:
+                with shares.open_file(path) as f:
+                    header = f.read(16 * 1024)
+            except OSError as e:
+                raise UserError(f"Can't open that file: {e}") from e
+            if kind == "foobar2000" and not foobar2000.is_statistics_export(header):
+                raise UserError("That file isn't a foobar2000 statistics export. In foobar2000, choose "
+                                "Library → Playback Statistics → Export statistics.")
+            if kind != "foobar2000" and not itunes_xml.is_library_export(header):
+                raise UserError("That file isn't an iTunes or Apple Music library export.")
+            return "file"
+        raise UserError("Can't find that file or folder. Is the drive connected?")
 
     def _add_player(self, path: str) -> dict:
         root = rockbox.find_root(path)
@@ -432,8 +439,24 @@ class Api:
                 elif result.status == "listens":
                     listens += result.plays
                 elif result.status == "error":
-                    problems.append({"source": source["path"], "error": result.error})
+                    path = (self.store.source(source["id"]) or source)["path"]  # its drive can have moved
+                    problems.append({
+                        "source": path, "error": result.error, "drive": result.drive and dataclasses.asdict(result.drive),
+                        # Another place to read it from may be all it takes.
+                        "missing": source["mode"] in ("file", "folder") and not result.drive and not shares.exists(path)})
         return {"new": new, "listens": listens, "problems": problems}
+
+    def move_library(self, source_id: int, path: str) -> dict:
+        """Go on with a library from another file or folder, with everything read from it before."""
+        source = self.store.source(int(source_id))
+        if source is None or source["mode"] not in ("file", "folder"):
+            raise UserError("That library is no longer set up.")
+        if self._library_mode(path, source["kind"]) != source["mode"]:
+            raise UserError(f"Choose a {source['mode']}, as before.")
+        if self.store.find_source(source["kind"], path) not in (None, source):
+            raise UserError("That one is connected already. You can remove this one.")
+        self.store.move_source(source["id"], path)
+        return {"source": self._source_json(source["id"])}
 
     # --- the drives the songs are on ---
 
@@ -444,25 +467,29 @@ class Api:
                    for drive in drives.missing(self.store.song_locations(source["id"]))]
         return {"drives": [dataclasses.asdict(drive) for drive in dict.fromkeys(missing)]}
 
-    def connect_drive(self, drive: dict, user: Optional[str] = None, sign_in: bool = True) -> dict:
+    def connect_drive(self, drive: dict, user: Optional[str] = None, sign_in: bool = True,
+                      password: Optional[str] = None) -> dict:
         """Connect one of those drives, a step at a time: returns the `step` that's left to the user
-        (see connect.connect()). `sign_in`: open the share for them to sign in, when it's time to."""
+        (see connect.connect()). `sign_in`: open the share for them to sign in, when it's time to.
+        `remembered`: whether TunesBack could keep the password, if it needed one."""
         drive = drives.Drive(**drive)
         names = self.settings["share_users"]
         user = (user or "").strip() or names.get(drive.host)
         try:
-            step = None if drives.is_connected(drive) else connect.connect(drive, user, sign_in)
+            step = None if drives.is_connected(drive) and password is None else connect.connect(drive, user, sign_in, password)
         except connect.CantConnect as e:
             raise UserError(str(e)) from e
         connected = drives.is_connected(drive)
+        remembered = self._sign_ins.keep(drive.host, user or "", password) if connected and password is not None else True
         if connected:
             if user:
                 self.settings.update({"share_users": {**names, drive.host: user}})
             self._look_for_covers_again()
-        return {"connected": connected, "step": None if connected else step, "user": user or getpass.getuser()}
+        return {"connected": connected, "step": None if connected else step, "user": user or getpass.getuser(),
+                "remembered": remembered}
 
     def _look_for_covers_again(self) -> None:
-        """Forget which songs had no cover, and draw the cards anew."""
+        """Forget which songs had a cover and which had none, and draw the cards anew."""
         self._thumbs.clear()
         with self._lock:
             self._report_version += 1
@@ -674,9 +701,21 @@ class Api:
 
     def remove_library(self, source_id: int) -> dict:
         self.store.remove_source(int(source_id))
+        self._sign_out_of_unused_shares()
         if not self.store.sources():
             self.settings.update({"setup_done": False})
         return self.library()
+
+    def _sign_out_of_unused_shares(self) -> None:
+        used = set()
+        for source in self.store.sources():
+            share = locations.on_share(source["path"]) or source["options"].get("share")
+            used |= drives.hosts(self.store.song_locations(source["id"])) | ({drives.of_share(share).host} if share else set())
+        self._sign_ins.forget(keep=used)
+        self._look_for_covers_again()
+        used = {shares.short_name(host) for host in used}
+        names = self.settings["share_users"]
+        self.settings.update({"share_users": {host: name for host, name in names.items() if shares.short_name(host) in used}})
 
     def _source_json(self, source_id: int) -> dict:
         source = next((s for s in self.store.sources() if s["id"] == source_id), None) or {}
@@ -845,9 +884,10 @@ class Api:
         `version` is part of the cards' addresses (the browser keeps images by address): it changes
         when anything they show does.
         """
-        if deck is not None:
-            self.settings.update({"cards": normalize(deck)})
-        deck = normalize(self.settings["cards"])
+        changed = deck is not None
+        deck = normalize(deck if changed else self.settings["cards"])
+        if changed:
+            self.settings.update({"cards": deck})
         data, key = self._data_for_cards(rank_by)
         return {
             "deck": deck,
@@ -855,14 +895,16 @@ class Api:
             "period": data.period,
             "cover_swatch": resolve_theme("cover", data).swatch,
             "cards": [{"type": c.type, "name": CARD_TYPES[c.type].name, "layout": c.layout,
-                       "layout_name": CARD_TYPES[c.type].layouts[c.layout].name, "theme": c.theme, "hidden": c.hidden}
+                       "layout_name": CARD_TYPES[c.type].layouts[c.layout].name, "theme": c.theme, "hidden": c.hidden,
+                       "options": dict(c.options)}
                       for c in plan(data, deck)],
         }
 
     def card_image(self, card_type: str, layout: str, theme: str, fmt: str, size: str, seed: int = 0,
-                   rank_by: Optional[str] = None, sample: Optional[str] = None) -> Optional[bytes]:
-        """One card as a JPEG (for the gallery, the editor or a download). `sample` draws
-        made-up data instead of the recap (the Dev space's card lab)."""
+                   rank_by: Optional[str] = None, sample: Optional[str] = None,
+                   options: Optional[dict] = None) -> Optional[bytes]:
+        """One card as a JPEG (for the gallery, the editor or a download), with what was chosen of the
+        layout's `options`. `sample` draws made-up data instead of the recap (the Dev space's card lab)."""
         if (card_type not in CARD_TYPES or layout not in CARD_TYPES[card_type].layouts
                 or theme not in ("cover", *THEMES) or fmt not in FORMATS or size not in self.SIZES):
             return None
@@ -872,13 +914,14 @@ class Api:
             data, key = self._data_for_cards(rank_by)
         if not CARD_TYPES[card_type].applies(data):
             return None
-        cache_key = (key, card_type, layout, theme, fmt, size, seed)
+        choice = CardChoice(card_type, layout, theme, options=CARD_TYPES[card_type].layouts[layout].changed(options or {}))
+        cache_key = (key, choice, fmt, size, seed)
         with self._card_lock:
             if cache_key in self._card_cache:
                 self._card_cache.move_to_end(cache_key)
                 return self._card_cache[cache_key]
         started = time.perf_counter()
-        image = draw(CardChoice(card_type, layout, theme), data, fmt, self.SIZES[size], seed)
+        image = draw(choice, data, fmt, self.SIZES[size], seed)
         self._render_times.append({"card": f"{card_type} · {layout} · {theme}", "format": fmt, "size": size,
                                    "ms": round((time.perf_counter() - started) * 1000)})
         buf = BytesIO()
@@ -912,7 +955,8 @@ class Api:
                 return {"saved": 0, "cancelled": True}
         os.makedirs(folder, exist_ok=True)
         for choice in chosen:
-            jpeg = self.card_image(choice.type, choice.layout, choice.theme, deck["format"], "full", deck["seed"], rank_by)
+            jpeg = self.card_image(choice.type, choice.layout, choice.theme, deck["format"], "full", deck["seed"], rank_by,
+                                   options=dict(choice.options))
             with open(os.path.join(folder, self.card_filename(choice.type)), "wb") as f:
                 f.write(jpeg)
         return {"saved": len(chosen), "folder": folder}
@@ -1004,6 +1048,8 @@ class Api:
                 self.store.remove_source(source["id"])
             self.clear_caches()
         self.settings.reset()
+        self._sign_ins.forget()
+        self._look_for_covers_again()
         configure_logging(False)
         self._apply_flags()
         with self._lock:

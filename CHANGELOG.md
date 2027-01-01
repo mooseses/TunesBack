@@ -2,6 +2,36 @@
 
 Each release's section here becomes its notes on GitHub (`packaging/release_notes.py`).
 
+## 2.0.0rc1
+
+**TunesBack 2.0 Release Candidate 1.** Music on a network drive, also in the Flatpak on KDE, and Wrapped cards with options. The betas end here: if nothing serious turns up, this becomes 2.0. Please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).
+
+### New
+
+- **Network drives work in the Flatpak on KDE:** press *Connect*, enter the user name and password you have on the drive once, and album covers and a library on it are read from there, also after you restart. A Flatpak can't see the drives KDE connects, so TunesBack opens this one itself. It only ever reads from it. Everywhere else your system connects the drive, as before.
+- **Wrapped cards have options.** Open a card to find the ones of its layout: the artist and album on the *Receipt* of your top songs, the size of the cover on the *Vinyl* of your #1 song (up to the whole record), and the numbers on the covers of your top albums' *Grid*. Shuffle keeps them.
+- **Cards for posts, in portrait (4:5) and landscape (4:3),** each with layouts of its own. Portrait fills the most of a phone's feed; landscape fits the thumbnails that feeds make of a picture, so the title isn't cut off. They replace Square, and a deck that was square is now in portrait.
+
+### Fixed
+
+- **A library on a network drive keeps working after you log in again on KDE.** KDE gives the drive a new address at each login, and TunesBack kept looking at the old one. It now follows the drive, and reads the library as soon as you've connected it.
+- **In the Flatpak**, a library on a network drive or a USB drive could show "Couldn't be read" for good. TunesBack now remembers where it really is. A library this already happened to has a *Choose again* button, which keeps your readings.
+- **Skip connecting a drive in set-up and TunesBack now says why covers are missing**, on every page, with a button to connect it. Before, it only did so after a restart.
+- **Wrapped cards, every layout looked over:**
+  - Lists stay together instead of being spread over the whole card: top songs, top albums and new artists.
+  - *Billboard* starts higher, and the genres in *Words* no longer sit right under the title.
+  - In *Calendar* of your year in months, artists were printed over the number of plays.
+  - The hours around the listening clock, and the years of the listening age's *Timeline*, ran into the margins.
+  - A long name no longer makes the ones ranked below it look bigger, and no longer pushes the number of plays off its line.
+  - Each card says which period it's about; the clock, the streak calendar and the summary didn't.
+  - "1 artist", not "1 artists".
+- Two changes to a Wrapped card right after each other could lose one of them.
+
+### Changed
+
+- **The [privacy policy](https://github.com/mooseses/TunesBack/blob/main/PRIVACY.md) now covers network drives** that TunesBack signs in to itself (only the Flatpak on KDE does): your user name and password stay on this computer, the password encrypted with a key from your system's password store, and are only used to sign in to that drive. Remove the last library that uses the drive and they're deleted. The Flatpak needs one more permission for it, to find the drive by its name on your network.
+- The Flatpak uses the current Freedesktop runtime, 26.08. The one it used before no longer gets fixes.
+
 ## 2.0.0b4
 
 **TunesBack 2.0 Beta 4.** Plex, and a way in for every other music app. Still a beta; please [report what you find](https://github.com/mooseses/TunesBack/issues/new/choose).

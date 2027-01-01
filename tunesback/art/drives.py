@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
+from .. import shares
 from . import locations
 from .locations import FileUri, parse_file_uri
 
@@ -23,6 +24,17 @@ class Drive:
     name: str
     host: Optional[str] = None
     root: str = ""  # a plugged-in drive's top folder, as a library writes it: "/Volumes/Music"
+
+
+def of_share(address: str) -> Drive:
+    """The share that an address (see shares.py) is on."""
+    host, parts = shares.split(address)
+    return Drive(parts[0], host=host)
+
+
+def hosts(songs: Iterable[Optional[str]]) -> set[str]:
+    """The computers whose shares these songs are on."""
+    return {song.host for song in map(parse_file_uri, filter(None, songs)) if song and song.host}
 
 
 def missing(songs: Iterable[Optional[str]]) -> list[Drive]:

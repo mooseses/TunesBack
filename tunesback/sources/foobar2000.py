@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Mapping, Optional
 
+from .. import shares
 from ..model import Snapshot, Track, clean_text
 from .itunes_xml import SnapshotInfo, _date_from_filename
 from .tags import FileTags, guess_from_path, read_tags
@@ -100,25 +101,25 @@ def export_date(path: str) -> tuple[datetime, str]:
     from_name = _date_from_filename(path)
     if from_name and from_name.year > 1900:
         return from_name, "filename"
-    return datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).replace(tzinfo=None), "modified"
+    return datetime.fromtimestamp(shares.stat(path).st_mtime, timezone.utc).replace(tzinfo=None), "modified"
 
 
 def scan_folder(folder: str) -> list[SnapshotInfo]:
     """Statistics exports in a folder, oldest first."""
-    if not os.path.isdir(folder):
+    if not shares.isdir(folder):
         return []
     found = []
-    for name in os.listdir(folder):
+    for name in shares.listdir(folder):
         path = os.path.join(folder, name)
-        if not name.lower().endswith(".xml") or not os.path.isfile(path):
+        if not name.lower().endswith(".xml") or not shares.isfile(path):
             continue
         try:
-            with open(path, "rb") as f:
+            with shares.open_file(path) as f:
                 if not is_statistics_export(f.read(_HEADER_BYTES)):
                     continue
             date, source = export_date(path)
             found.append(SnapshotInfo(path=path, date=date, label=date.strftime("%Y-%m-%d"),
-                                      size=os.path.getsize(path), date_source=source))
+                                      size=shares.stat(path).st_size, date_source=source))
         except OSError as e:
             log.warning("Could not read %s: %s", path, e)
     found.sort(key=lambda info: (info.date, info.path))
@@ -178,30 +179,31 @@ def load_snapshot(path: str, date: Optional[datetime] = None,
     newest_play: Optional[datetime] = None
     seen_entry = False
     try:
-        for _event, element in ET.iterparse(path, events=("end",)):
-            if _tag(element) != "entry":
-                continue
-            seen_entry = True
-            attrs = _attrs(element)
-            paths = [p for p in (_attrs(item).get("path") for item in element if _tag(item) == "item") if p]
-            if not paths and not attrs.get("id"):
+        with shares.open_file(path) as f:
+            for _event, element in ET.iterparse(f, events=("end",)):
+                if _tag(element) != "entry":
+                    continue
+                seen_entry = True
+                attrs = _attrs(element)
+                paths = [p for p in (_attrs(item).get("path") for item in element if _tag(item) == "item") if p]
+                if not paths and not attrs.get("id"):
+                    element.clear()
+                    continue
+                # The statistics ID follows the song's tags; with the file's path it says the tags read
+                # last time still hold.
+                persistent_id = f"foobar2000:{attrs.get('id') or ''}:{paths[0] if paths else ''}"
+                tags = _named(_tags_for(attrs, paths, known.get(persistent_id)))
+                last = parse_time(attrs, "LastPlayed")
+                if last and (newest_play is None or last > newest_play):
+                    newest_play = last
+                tracks.append(Track(
+                    persistent_id=persistent_id, name=tags.title, artist=tags.artist,
+                    album_artist=tags.album_artist, album=tags.album,
+                    genre=tags.genre, year=tags.year, duration_ms=tags.duration_ms or 0,
+                    play_count=max(_int(attrs.get("count")), 0), skip_count=0,
+                    date_added=parse_time(attrs, "Added"),
+                    location=next((loc for loc in map(file_location, paths) if loc), None)))
                 element.clear()
-                continue
-            # The statistics ID follows the song's tags; with the file's path it says the tags read
-            # last time still hold.
-            persistent_id = f"foobar2000:{attrs.get('id') or ''}:{paths[0] if paths else ''}"
-            tags = _named(_tags_for(attrs, paths, known.get(persistent_id)))
-            last = parse_time(attrs, "LastPlayed")
-            if last and (newest_play is None or last > newest_play):
-                newest_play = last
-            tracks.append(Track(
-                persistent_id=persistent_id, name=tags.title, artist=tags.artist,
-                album_artist=tags.album_artist, album=tags.album,
-                genre=tags.genre, year=tags.year, duration_ms=tags.duration_ms or 0,
-                play_count=max(_int(attrs.get("count")), 0), skip_count=0,
-                date_added=parse_time(attrs, "Added"),
-                location=next((loc for loc in map(file_location, paths) if loc), None)))
-            element.clear()
     except ET.ParseError as e:
         raise ValueError(f"{os.path.basename(path)} isn't a readable statistics export ({e})") from e
     if not seen_entry:

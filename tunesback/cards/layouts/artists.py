@@ -3,92 +3,91 @@ from __future__ import annotations
 
 from ..registry import layout
 from ..text import fit
-from .base import Ctx
+from .base import Ctx, Stack, place
 
 
 @layout("top_artists", "billboard", "Billboard")
 def artists_billboard(ctx: Ctx) -> None:
-    """Names in big type, getting smaller down the list, stacked closely and centred in the card."""
+    """Names in big type, getting smaller down the list, stacked closely, a little above the middle of the card."""
     c, t, d = ctx.c, ctx.t, ctx.d
     ctx.background()
     y = ctx.header("My top artists")
     bottom = ctx.footer()
     artists = d.artists[:5]
-    sizes = [ctx.s(150, 96) * k for k in (1, 0.8, 0.68, 0.6, 0.54)]
-    indent = ctx.s(64, 52)
-    width = ctx.inner - indent
-    gap, under = ctx.s(34, 20), ctx.s(10, 6)
-    area_top = y + ctx.s(40, 20)
+    sizes = [150 * k for k in (1, 0.8, 0.68, 0.6, 0.54)]
+    indent = 64
+    # How often they were played goes below the name, or at the end of its line on a wide card.
+    metrics = [fit(d.metric(a), t.text(ctx.s(30, 32)), ctx.inner / 3) for a in artists]
+    width = ctx.inner - indent - (max(m.width for m in metrics) + 50 if ctx.wide else 0)
+    gap, under = ctx.s(34, 56), 10
+    area_top = y + ctx.s(40, 34)
     area = bottom - area_top
 
     def measure(scale: float) -> list[tuple]:
-        rows = []
-        for i, artist in enumerate(artists):
-            size = sizes[i] * scale
-            name = fit(artist.title, t.headline(size, fill=t.accent if i == 0 else t.fg, min_size=size * 0.5), width)
-            metric = fit(d.metric(artist), t.text(ctx.s(30, 22)), width)
-            rows.append((artist, name, metric, name.height + name.descent + under + metric.height + metric.descent))
+        rows, limit = [], sizes[0]
+        for i, (artist, metric) in enumerate(zip(artists, metrics)):
+            # A long name is set smaller, and those after it are never in bigger type.
+            limit = min(limit, sizes[i] * scale)
+            name = fit(artist.title, t.headline(limit, fill=t.accent if i == 0 else t.fg, min_size=limit * 0.5), width)
+            limit = name.size
+            rows.append((name, metric, name.height + (0 if ctx.wide else name.descent + under + metric.height + metric.descent)))
         return rows
 
     rows = measure(1)
-    total = sum(r[3] for r in rows) + gap * (len(rows) - 1)
-    if total > area:  # long names wrapped: shrink everything to fit
+    total = sum(r[2] for r in rows) + gap * (len(rows) - 1)
+    if total > area:
         rows = measure(max(0.5, area / total * 0.97))
-        total = sum(r[3] for r in rows) + gap * (len(rows) - 1)
-    top = area_top + max(0, (area - total) / 2)
-    for i, (artist, name, metric, height) in enumerate(rows):
-        c.text(f"{i + 1}", ctx.m, top, t.small(ctx.s(30, 24), fill=t.accent), 80)
+        total = sum(r[2] for r in rows) + gap * (len(rows) - 1)
+    top = place(area_top, bottom, total, ctx.s(0.3, 0.45))
+    for i, (name, metric, height) in enumerate(rows):
+        c.text(f"{i + 1}", ctx.m, top, t.small(30, fill=t.accent), indent - 10)
         c.draw_block(name, ctx.m + indent, top)
-        c.draw_block(metric, ctx.m + indent, top + name.height + name.descent + under)
+        if ctx.wide:
+            c.draw_block(metric, ctx.W - ctx.m, top + name.height, align="right", anchor="baseline")
+        else:
+            c.draw_block(metric, ctx.m + indent, top + name.height + name.descent + under)
         top += height + gap
 
 
 @layout("top_artists", "spotlight", "Spotlight")
 def artists_spotlight(ctx: Ctx) -> None:
-    """The #1 artist large, the next ones in a short list below, all centred in the card."""
+    """The #1 artist large, and the next ones in a short list."""
     c, t, d = ctx.c, ctx.t, ctx.d
     ctx.background()
     first, rest = d.artists[0], d.artists[1:5]
-    bottom = ctx.footer()
-    if ctx.square:
-        c.text("My top artist", ctx.m, ctx.top, t.small(26), ctx.inner)
-        c.text(d.period, ctx.m, ctx.top + 40, t.small(26, fill=t.accent), ctx.inner)
-        size, title, row = 380, 32, 84
-        x = ctx.m + size + 50
-        name = fit(first.title, t.headline(84, max_lines=3), ctx.W - ctx.m - x)
-        hero = max(size, name.height + name.descent + 40 + 44)
-        listed = rest[:3]
-        total = hero + (36 + len(listed) * row if listed else 0)
-        area = ctx.top + 100
-        top = area + max(0, (bottom - area - total) / 2)
-        ctx.art(first, ctx.m, top, size, round=True)
-        text_top = top + (size - (name.height + name.descent + 40 + 44)) / 2
-        c.draw_block(name, x, text_top)
-        ctx.pill(d.metric(first), x, text_top + name.height + name.descent + 40, 21)
-        if listed:
-            ctx.rows(listed, ctx.m, top + hero + 36, ctx.inner, len(listed) * row, art=False, start=2,
-                     title_size=title)
-        return
     y = ctx.header("My top artist")
-    size, title, row = 560, 38, 92
-    name = fit(first.title, t.headline(120, max_lines=2), ctx.inner)
-    pill_h = 28 * 2.1
-    hero = size + 64 + name.height + name.descent + 32 + pill_h
+    bottom = ctx.footer()
+    if ctx.wide:
+        top = y + 34
+        size = bottom - top
+        ctx.art(first, ctx.m, top, size, round=True)
+        x = ctx.m + size + 64
+        width = ctx.W - ctx.m - x
+        hero = Stack(ctx).text(first.title, t.headline(104, max_lines=2), width).pill(d.metric(first), 28, 24)
+        row = 88
+        top = place(top, bottom, hero.height + (78 + len(rest) * row if rest else 0))
+        hero.draw(x, top)
+        if rest:
+            top += hero.height + 48
+            c.line(x, top, ctx.W - ctx.m, top, t.fg, 2, opacity=0.18)
+            ctx.rows(rest, x, top + 30, width, min(len(rest) * row, bottom - top - 30), art=False, start=2, title_size=34)
+        return
+    title, row = 38, ctx.s(92, 0, 80)
+    hero = Stack(ctx).text(first.title, t.headline(ctx.s(120, 0, 104), max_lines=2), ctx.inner).pill(d.metric(first), 28, ctx.s(32, 0, 26))
     columns = [rest[:2], rest[2:4]]
     listed = max(len(col) for col in columns)
-    total = hero + (60 + 2 + 36 + listed * row if rest else 0)
-    top = y + max(48, (bottom - y - total) / 2)
+    under, over, below = ctx.s(64, 0, 48), ctx.s(60, 0, 44), ctx.s(38, 0, 26)  # the picture, and the line over the list
+    words = under + hero.height + (over + below + listed * row if rest else 0)
+    above = ctx.s(48, 0, 36)
+    size = min(560, bottom - y - above - words)
+    top = y + max(above, (bottom - y - size - words) / 2)
     ctx.art(first, (ctx.W - size) / 2, top, size, round=True)
-    top += size + 64
-    c.draw_block(name, ctx.W / 2, top, align="center")
-    top += name.height + name.descent + 32
-    ctx.pill(d.metric(first), ctx.W / 2, top, 28, align="center")
+    top = hero.draw(ctx.W / 2, top + size + under, "center")
     if rest:
-        top += pill_h + 60
+        top += over
         c.line(ctx.m, top, ctx.W - ctx.m, top, t.fg, 2, opacity=0.18)
-        top += 36
+        top += below
         half = (ctx.inner - 40) / 2
         for i, col in enumerate(columns):
-            if col:
-                ctx.rows(col, ctx.m + i * (half + 40), top, half, len(col) * row, art=False, start=2 + i * 2,
-                         title_size=title, metric=False)
+            ctx.rows(col, ctx.m + i * (half + 40), top, half, listed * row, art=False, start=2 + i * 2, slots=listed,
+                     title_size=title, metric=False)

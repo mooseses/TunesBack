@@ -1,9 +1,11 @@
 """Render a few cards from made-up data: proves a packaged build can draw cards
 (resvg, the bundled fonts, and a system font for other scripts), and has the
-certificates it needs to reach any online service."""
+certificates it needs to reach any online service, and on Linux what opens a network share."""
 from __future__ import annotations
 
+import dataclasses
 import random
+import sys
 from datetime import datetime
 
 from PIL import Image
@@ -14,14 +16,20 @@ from .fonts import FontSpec, bundled_face, runs
 from ..sources import http
 
 
-VARIANTS = {
-    "scripts": [("Midnight City", "M83"), ("群青日和", "東京事変"), ("사랑했나봐", "윤도현"), ("Привет, мир", "Кино"),
-                ("A Considerably Longer Song Title That Goes On (2011 Remaster)", "The Extremely Long Named Orchestra")],
-    "plain": [("Midnight City", "M83"), ("Dreams", "Fleetwood Mac"), ("Blinding Lights", "The Weeknd"),
-              ("Motion Sickness", "Phoebe Bridgers"), ("Bags", "Clairo")],
-    "long": [("A Considerably Longer Song Title That Goes On and On (2011 Remaster)", "The Extremely Long Named Orchestra and Chorus"),
-             ("Supercalifragilisticexpialidocious Overture", "Julie Andrews, Dick Van Dyke & The Pearlies"),
-             ("Hey Jude", "The Beatles"), ("X", "Y"), ("Another Rather Long Name Here For Testing", "Someone feat. Someone Else")],
+VARIANTS = {  # (song, artist, album)
+    "scripts": [("Midnight City", "M83", "Hurry Up, We're Dreaming"), ("群青日和", "東京事変", "教育"),
+                ("사랑했나봐", "윤도현", "Difference"), ("Привет, мир", "Кино", "Группа крови"),
+                ("A Considerably Longer Song Title That Goes On (2011 Remaster)", "The Extremely Long Named Orchestra",
+                 "An Album With a Name That Takes Up Two Whole Lines")],
+    "plain": [("Midnight City", "M83", "Hurry Up, We're Dreaming"), ("Dreams", "Fleetwood Mac", "Rumours"),
+              ("Blinding Lights", "The Weeknd", "After Hours"), ("Motion Sickness", "Phoebe Bridgers", "Stranger in the Alps"),
+              ("Bags", "Clairo", "Immunity")],
+    "long": [("A Considerably Longer Song Title That Goes On and On (2011 Remaster)",
+              "The Extremely Long Named Orchestra and Chorus", "Everything We Ever Recorded, Volumes One to Nine (Deluxe Edition)"),
+             ("Supercalifragilisticexpialidocious Overture", "Julie Andrews, Dick Van Dyke & The Pearlies",
+              "Mary Poppins (Original Motion Picture Soundtrack)"),
+             ("Hey Jude", "The Beatles", "1"), ("X", "Y", "Z"),
+             ("Another Rather Long Name Here For Testing", "Someone feat. Someone Else", "Another Rather Long Album")],
 }
 
 
@@ -44,11 +52,13 @@ GENRES = [("Indie Pop", 0.32), ("Synth-pop", 0.21), ("Rock", 0.15), ("Electronic
 
 def _data(songs=None) -> CardData:
     songs = songs or VARIANTS["scripts"]
-    items = [Item(t, a, 300 - i * 40, (300 - i * 40) * 200_000, f"art{i}", 0.3 - i * 0.04) for i, (t, a) in enumerate(songs)]
+    items = [Item(t, a, 300 - i * 40, (300 - i * 40) * 200_000, f"art{i}", 0.3 - i * 0.04, album)
+             for i, (t, a, album) in enumerate(songs)]
     rnd = random.Random(1)
     art = {f"art{i}": Image.new("RGB", (300, 300), tuple(rnd.randrange(40, 220) for _ in range(3))) for i in range(5)}
     return CardData(rank_by="plays", period="2025", period_long="1 Jan 2025 – 31 Dec 2025", lifetime=False,
-                    songs=items, albums=items, artists=[Item(a, None, i.plays, i.ms) for (t, a), i in zip(songs, items)],
+                    songs=items, albums=[dataclasses.replace(i, title=i.album) for i in items],
+                    artists=[Item(i.subtitle, None, i.plays, i.ms) for i in items],
                     genres=[Item(g, None, 10, 0, share=share) for g, share in GENRES], new_finds=[], total_ms=12_345 * 60_000,
                     total_plays=1234, song_count=500, artist_count=120, album_count=200,
                     listening_age={"age": 34, "era_label": "Mid 00s", "era_start": 2003, "era_end": 2007},
@@ -77,4 +87,11 @@ def run(path: str) -> int:
     print(f"Drew {len(cards)} cards to {path} at {datetime.now():%H:%M:%S}")
     authorities = http.ssl_context().cert_store_stats()["x509_ca"]
     print(f"Trusts {authorities} certificate authorities")
+    if sys.platform == "linux":
+        import jeepney.io.blocking  # noqa: F401
+        import smbclient  # noqa: F401
+        import spnego
+        from cryptography.fernet import Fernet
+        assert Fernet(Fernet.generate_key()).encrypt(b"") and spnego.client("me", "secret", "nas").step()
+        print("Can open network shares")
     return 0 if authorities else 1

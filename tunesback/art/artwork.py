@@ -19,6 +19,7 @@ from typing import Callable, Optional
 import mutagen
 from PIL import Image
 
+from .. import shares
 from ..model import LOCATION_SEPARATOR
 from .locations import resolve_location
 
@@ -28,7 +29,8 @@ _FOLDER_IMAGES = ("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.j
 
 
 def _embedded_art(path: str) -> Optional[bytes]:
-    audio = mutagen.File(path)
+    with shares.open_file(path) as f:
+        audio = mutagen.File(f)
     if audio is None:
         return None
     tags = getattr(audio, "tags", None)
@@ -47,12 +49,12 @@ def _embedded_art(path: str) -> Optional[bytes]:
 def _folder_art(path: str) -> Optional[bytes]:
     folder = os.path.dirname(path)
     try:
-        names = {n.lower(): n for n in os.listdir(folder)}
+        names = {n.lower(): n for n in shares.listdir(folder)}
     except OSError:
         return None
     for candidate in _FOLDER_IMAGES:
         if candidate in names:
-            with open(os.path.join(folder, names[candidate]), "rb") as f:
+            with shares.open_file(os.path.join(folder, names[candidate])) as f:
                 return f.read()
     return None
 
@@ -222,7 +224,7 @@ class ThumbnailCache:
         if self._dir is None:
             return None
         try:
-            st = os.stat(path)
+            st = shares.stat(path)
         except OSError:
             return None
         key = f"{self._VERSION}|{self._size}|{path}|{st.st_size}|{st.st_mtime_ns}"

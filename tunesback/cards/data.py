@@ -26,11 +26,13 @@ class Item:
     ms: int
     art: Optional[str] = None  # artwork location
     share: float = 0.0  # of the period's total, by the deck's ranking
+    album: Optional[str] = None  # a song's
 
     @classmethod
     def of(cls, entry: Entry, total: float, by: RankBy) -> "Item":
         value = entry.ms if by == "time" else entry.plays
-        return cls(entry.title, entry.subtitle, entry.plays, entry.ms, entry.art, value / total if total else 0.0)
+        return cls(entry.title, entry.subtitle, entry.plays, entry.ms, entry.art, value / total if total else 0.0,
+                   entry.album)
 
 
 def _day(d: datetime, year: bool = True) -> str:

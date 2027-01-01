@@ -13,6 +13,7 @@ from typing import Optional
 
 from dateutil import parser as date_parser
 
+from .. import shares
 from ..model import Snapshot, Track, clean_text
 
 log = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class SnapshotInfo:
 
 
 def _read_header(path: str) -> bytes:
-    with open(path, "rb") as f:
+    with shares.open_file(path) as f:
         return f.read(_HEADER_BYTES)
 
 
@@ -72,7 +73,7 @@ def snapshot_date(path: str, header: Optional[bytes] = None) -> tuple[datetime, 
     from_name = _date_from_filename(path)
     if from_name and from_name.year > 1900:
         return from_name, "filename"
-    return _naive_utc(datetime.fromtimestamp(os.path.getmtime(path), timezone.utc)), "modified"
+    return _naive_utc(datetime.fromtimestamp(shares.stat(path).st_mtime, timezone.utc)), "modified"
 
 
 def is_library_export(header: bytes) -> bool:
@@ -81,12 +82,12 @@ def is_library_export(header: bytes) -> bool:
 
 def scan_folder(folder: str) -> list[SnapshotInfo]:
     """Find library exports in a folder, oldest first, with unique labels."""
-    if not os.path.isdir(folder):
+    if not shares.isdir(folder):
         return []
     found = []
-    for name in os.listdir(folder):
+    for name in shares.listdir(folder):
         path = os.path.join(folder, name)
-        if not name.lower().endswith(".xml") or not os.path.isfile(path):
+        if not name.lower().endswith(".xml") or not shares.isfile(path):
             continue
         try:
             header = _read_header(path)
@@ -94,7 +95,7 @@ def scan_folder(folder: str) -> list[SnapshotInfo]:
                 log.info("Skipping %s: not a library export", name)
                 continue
             date, source = snapshot_date(path, header)
-            found.append((path, date, source, os.path.getsize(path)))
+            found.append((path, date, source, shares.stat(path).st_size))
         except OSError as e:
             log.warning("Could not read %s: %s", path, e)
 
@@ -151,7 +152,7 @@ def load_snapshot(path: str, date: Optional[datetime] = None) -> Snapshot:
     """Parse a library export. Raises ValueError if the file is not a library."""
     log.info("Parsing %s", path)
     try:
-        with open(path, "rb") as f:
+        with shares.open_file(path) as f:
             data = plistlib.load(f)
     except OSError:
         raise
@@ -243,7 +244,7 @@ def _describe(path: str, kind: str = "library") -> Optional[Candidate]:
         if not is_library_export(header):
             return None
         date, _ = snapshot_date(path, header)
-        return Candidate(path=path, kind=kind, date=date, size=os.path.getsize(path))
+        return Candidate(path=path, kind=kind, date=date, size=shares.stat(path).st_size)
     except OSError:
         return None
 

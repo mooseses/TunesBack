@@ -1,11 +1,17 @@
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import pytest
 from PIL import Image
 
 from tunesback.cards import CardChoice, build_data, catalog, draw, normalize, plan
+from tunesback.cards.canvas import Canvas
+from tunesback.cards.data import Item
+from tunesback.cards.deck import lay_out
 from tunesback.cards.fonts import FontSpec, text_width
+from tunesback.cards.layouts.base import FORMATS
 from tunesback.cards.registry import CARD_TYPES
+from tunesback.cards.selftest import sample_data as made_up
 from tunesback.cards.text import ELLIPSIS, Style, fit
 from tunesback.cards.themes import THEMES, cover_theme
 from tunesback.sources.itunes_xml import load_snapshot
@@ -33,9 +39,17 @@ def test_every_layout_theme_and_format_renders(sample_data):
             continue
         for layout in card.layouts:
             for theme in ("cover", *THEMES):
-                for fmt, size in (("story", (270, 480)), ("square", (270, 270))):
+                for fmt, size in (("story", (270, 480)), ("portrait", (270, 338)), ("landscape", (360, 270))):
                     image = draw(CardChoice(card.id, layout, theme), sample_data, fmt, scale=0.25)
                     assert image.size == size, (card.id, layout, theme, fmt)
+
+
+def test_every_format_renders_at_every_size_the_app_asks_for(sample_data):
+    from tunesback.app.api import Api
+    for fmt, (width, height) in FORMATS.items():
+        for scale in Api.SIZES.values():  # some aren't whole pixels
+            image = draw(CardChoice("top_songs", "list", "midnight"), sample_data, fmt, scale)
+            assert image.size == (round(width * scale), round(height * scale))
 
 
 def test_long_and_international_text(library):
@@ -50,8 +64,8 @@ def test_long_and_international_text(library):
     data = build_data(build_report(end), load_art=no_art)
     for choice in plan(data, {"seed": 7}):
         for layout in CARD_TYPES[choice.type].layouts:
-            draw(CardChoice(choice.type, layout, choice.theme), data, "story", scale=0.2)
-            draw(CardChoice(choice.type, layout, choice.theme), data, "square", scale=0.2)
+            for fmt in FORMATS:
+                draw(CardChoice(choice.type, layout, choice.theme), data, fmt, scale=0.2)
 
 
 def test_text_shrinks_wraps_then_ends_with_ellipsis():
@@ -119,7 +133,8 @@ def test_cover_theme_uses_the_artwork():
 
 def test_catalog_lists_layouts_and_themes():
     info = catalog()
-    assert {f["id"] for f in info["formats"]} == {"story", "square"}
+    assert [(f["id"], f["name"]) for f in info["formats"]] == [
+        ("story", "Story"), ("portrait", "Portrait 4:5"), ("landscape", "Landscape 4:3")]
     assert {"mix", "cover", "midnight", "paper"} <= {t["id"] for t in info["themes"]}
     assert all(c["layouts"] for c in info["cards"])
 
@@ -141,7 +156,7 @@ def test_timeline_cards_render(sample_data):
     for card in ("clock", "months", "streak", "discoveries"):
         for layout in CARD_TYPES[card].layouts:
             for theme in THEMES:
-                for fmt in ("story", "square"):
+                for fmt in FORMATS:
                     draw(CardChoice(card, layout, theme), data, fmt, scale=0.2)
 
 
@@ -152,3 +167,257 @@ def test_shuffled_mix_gives_neighbouring_cards_different_themes(sample_data):
     window = min(len(themes), len(THEME_IDS))
     assert len(set(themes[:window])) == window
     assert themes != [c.theme for c in plan(sample_data, {"theme": "mix", "seed": 999})]
+
+
+# ---------- where things go ----------
+
+@dataclass
+class Text:
+    text: str
+    size: float
+    left: float
+    top: float  # of the capitals
+    right: float
+    low: float  # including letters that hang below the line
+
+
+class Measured(Canvas):
+    """A canvas that notes where every text and picture goes."""
+
+    def __init__(self, width, height):
+        super().__init__(width, height)
+        self.texts: list[Text] = []
+        self.pictures: list[tuple[float, float, float, float]] = []  # left, top, width, height
+
+    def draw_block(self, block, x, y, align="left", anchor="top"):
+        super().draw_block(block, x, y, align, anchor)
+        if not block.lines:
+            return
+        last = block.line_step * (len(block.lines) - 1)
+        baseline = {"top": y + block.cap_height, "bottom": y - last, "baseline": y}[anchor]
+        left = {"left": x, "center": x - block.width / 2, "right": x - block.width}[align]
+        hangs = not block.style.upper and any(c in "gjpqy,()" for c in block.lines[-1])
+        self.texts.append(Text(" ".join(block.lines), block.size, left, baseline - block.cap_height, left + block.width,
+                               baseline + last + (block.descent * 0.75 if hangs else 0)))
+
+    def image(self, img, x, y, w, h, **kwargs):
+        super().image(img, x, y, w, h, **kwargs)
+        if w > 50:  # not TunesBack's mark
+            self.pictures.append((x, y, w, h))
+
+    def find(self, text: str) -> Text:
+        return next(t for t in self.texts if t.text.casefold() == text.casefold())
+
+
+def measured(card: str, layout: str, data, theme="midnight", fmt="story", **options) -> Measured:
+    canvas = Measured(*FORMATS[fmt])
+    lay_out(canvas, CardChoice(card, layout, theme, options=tuple(options.items())), data, fmt)
+    return canvas
+
+
+def full_data(variant="plain"):
+    """Made-up data with a cover for everything and as many songs, albums and artists as a card can have."""
+    data = made_up(variant)
+    more = [Item(f"Song {i}", f"Artist {i}", 120 - i, (120 - i) * 200_000, "art0", 0.02, album=f"Album {i}") for i in range(5)]
+    return replace(data, songs=data.songs + more, albums=data.albums + more[:4],
+                   artists=[replace(a, art=f"art{i}") for i, a in enumerate(data.artists)] + more)
+
+
+LAYOUTS = [(card.id, layout) for card in CARD_TYPES.values() for layout in card.layouts]
+FONTS = ("midnight", "paper", "poster", "mono")  # a theme for each of the headline fonts
+
+
+@pytest.mark.parametrize("variant", ["plain", "long", "scripts"])
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_nothing_overlaps_or_leaves_the_margins(fmt, variant):
+    data, wrong = full_data(variant), []
+    for card, layout in LAYOUTS:
+        for theme in FONTS:
+            canvas = measured(card, layout, data, theme, fmt)
+            where = f"{card} {layout} {theme}"
+            margin, bottom = {"story": (90, 1750), "portrait": (80, 1208), "landscape": (76, 954)}[fmt]
+            for i, a in enumerate(canvas.texts):
+                # A big number starts a little outside the margin, so that its ink lines up with the text.
+                if a.left < margin - a.size * 0.05 - 1 or a.right > canvas.width - margin + 1:
+                    wrong.append(f"{where}: {a.text!r} leaves the margin")
+                if a.text != "TunesBack" and a.low > bottom + 1:
+                    wrong.append(f"{where}: {a.text!r} is too low")
+                for b in canvas.texts[i + 1:]:
+                    if min(a.right, b.right) - max(a.left, b.left) > 1 and min(a.low, b.low) - max(a.top, b.top) > 1:
+                        wrong.append(f"{where}: {a.text!r} is over {b.text!r}")
+    assert not wrong, "\n".join(wrong[:40])
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_every_card_says_which_period_it_is_about(fmt):
+    data = full_data()
+    for card, layout in LAYOUTS:
+        texts = " ".join(t.text for t in measured(card, layout, data, fmt=fmt).texts).casefold()
+        assert ("all time" if card == "listening_age" else "2025") in texts, (card, layout)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("count", [2, 5])
+def test_lists_stay_together(fmt, count):
+    """A list's rows are never spread out to fill the card."""
+    data = full_data()
+    data = replace(data, songs=data.songs[:count], albums=data.albums[:count], artists=data.artists[:count])
+    covers = measured("top_songs", "list", data, fmt=fmt).pictures[:count]
+    gaps = [b[1] - (a[1] + a[3]) for a, b in zip(covers, covers[1:])]
+    assert all(0 < gap <= covers[0][3] * 0.3 for gap in gaps), gaps
+    for card, layout, names in (("top_songs", "spotlight", data.songs[1:]), ("top_albums", "grid", data.albums),
+                                ("top_albums", "stack", data.albums), ("discoveries", "list", None)):
+        canvas = measured(card, layout, data, fmt=fmt)
+        names = [n.title for n in names] if names else [a["name"] for a in data.timeline["discoveries"]["top"]]
+        rows = [canvas.find(name) for name in names]
+        steps = [b.top - a.top for a, b in zip(rows, rows[1:])]
+        assert all(0 < step <= a.size * 3.4 for a, step in zip(rows, steps)), (card, layout, steps)
+
+
+def test_a_long_artist_never_hides_the_plays():
+    data = full_data("long")
+    for fmt in FORMATS:
+        for card, layout, items in (("top_songs", "list", data.songs), ("top_songs", "spotlight", data.songs),
+                                    ("top_albums", "grid", data.albums), ("top_albums", "stack", data.albums)):
+            lines = [t.text for t in measured(card, layout, data, fmt=fmt).texts]
+            for item in items[:5]:
+                assert any(line.endswith(f"· {data.metric(item)}") and line.startswith(item.subtitle[:4]) for line in lines), (layout, item)
+
+
+def test_a_title_beside_a_cover_gets_a_second_line():
+    title = "The Less I Know the Better"
+    data = full_data()
+    data = replace(data, songs=[replace(data.songs[0], title=title), *data.songs[1:]])
+    for fmt in FORMATS:
+        assert measured("top_songs", "list", data, fmt=fmt).find(title)  # in full
+
+
+def test_a_lists_titles_are_one_size():
+    data = full_data("long")
+    for card, layout in (("top_songs", "list"), ("top_songs", "receipt"), ("top_albums", "stack"), ("summary", "classic")):
+        canvas = measured(card, layout, data)
+        names = [a[:12] for a in (i.title.casefold() for i in (data.albums if card == "top_albums" else data.songs)[:5])]
+        sizes = {round(t.size, 1) for t in canvas.texts if any(name in t.text.casefold() for name in names if len(name) > 2)}
+        assert len(sizes) == 1, (card, layout, sizes)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_lower_rank_is_never_in_bigger_type(fmt):
+    for variant in ("plain", "long"):
+        data = full_data(variant)
+        for card, layout, items in (("genres", "words", data.genres[:4]), ("top_artists", "billboard", data.artists[:5])):
+            for theme in FONTS:
+                texts = measured(card, layout, data, theme, fmt).texts
+                sizes = [next(t.size for t in texts if t.text.casefold()[:8] == i.title.casefold()[:8]) for i in items]
+                assert all(a >= b for a, b in zip(sizes, sizes[1:])), (card, theme, sizes)
+
+
+def space_around(canvas: Measured, title: str, first: str, last: str, bottom: float) -> tuple[float, float]:
+    """The empty space between a card's title and its content, and the space below the content."""
+    return canvas.find(first).top - canvas.find(title).low, bottom - canvas.find(last).low
+
+
+def test_genre_words_leave_room_below_the_title():
+    data = full_data()
+    for theme in THEMES:
+        above, below = space_around(measured("genres", "words", data, theme), "My top genres", "Indie Pop", "Folk", 1750)
+        assert above >= 74, (theme, above)  # what Poster has, where it always looked right
+        assert above >= below * 0.35, (theme, above, below)
+    # Where the words already fill the card, they stay where they were.
+    for theme in ("poster", "neon"):
+        canvas = measured("genres", "words", data, theme)
+        assert canvas.find("Indie Pop").top - canvas.find("My top genres").low == pytest.approx(74.5, abs=1)
+
+
+def test_billboard_artists_sit_above_the_middle():
+    data = full_data()
+    for theme in THEMES:
+        canvas = measured("top_artists", "billboard", data, theme)
+        above, below = space_around(canvas, "My top artists", data.artists[0].title, data.metric(data.artists[4]), 1750)
+        assert 60 <= above < below, (theme, above, below)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_year_in_months_shows_all_of_it(fmt):
+    data = full_data()
+    for layout in CARD_TYPES["months"].layouts:
+        texts = [t.text.casefold() for t in measured("months", layout, data, fmt=fmt).texts]
+        assert {"jan", "jun", "dec"} <= set(texts)
+
+
+def test_one_new_artist_is_an_artist():
+    data = full_data()
+    found = data.timeline["discoveries"]
+    data.timeline = {**data.timeline, "discoveries": {**found, "artists": 1, "top": found["top"][:1]}}
+    assert measured("discoveries", "list", data).find("artist I heard for the first time")
+    assert measured("discoveries", "big", data).find("new artist")
+
+
+# ---------- a layout's own options ----------
+
+def test_receipt_can_name_the_artist_and_the_album():
+    data = full_data()
+    song = data.songs[0]
+    def printed(**options):
+        return [t.text for t in measured("top_songs", "receipt", data, **options).texts]
+    plain = printed()
+    assert not any(song.subtitle.upper() in line or song.album.upper() in line for line in plain)
+    assert song.subtitle.upper() in printed(artist="on")
+    assert song.album.upper() in printed(album="on")
+    both = printed(artist="on", album="on")
+    assert f"{song.subtitle} · {song.album}".upper() in both
+    assert sum(line[:2].isdigit() and line[2:3] == " " for line in both) == 10  # every song still fits
+
+
+def test_vinyl_cover_has_a_size():
+    data = full_data()
+    for fmt in FORMATS:
+        sizes = [measured("top_song", "vinyl", data, fmt=fmt, **({"cover": size} if size else {})).pictures[0][2]
+                 for size in (None, "small", "medium", "large", "full")]
+        assert sizes[0] == sizes[1] < sizes[2] < sizes[3] < sizes[4], sizes
+
+
+def test_album_grid_numbers_can_be_turned_off():
+    data = full_data()
+    for fmt in FORMATS:
+        def on_covers(**options):
+            canvas = measured("top_albums", "grid", data, fmt=fmt, **options)
+            return [t.text for t in canvas.texts for x, y, w, h in canvas.pictures
+                    if x <= t.left and t.right <= x + w and y <= t.top and t.low <= y + h]
+        assert on_covers() == ["1", "2", "3", "4", *(["5"] if fmt == "portrait" else [])] and on_covers(numbers="off") == []
+
+
+def test_options_are_listed_with_their_layout_and_kept_in_the_deck(sample_data):
+    layouts = {(c["id"], l["id"]): l["options"] for c in catalog()["cards"] for l in c["layouts"]}
+    assert [(o["id"], o["default"]) for o in layouts["top_songs", "receipt"]] == [("artist", "off"), ("album", "off")]
+    assert [c["id"] for c in layouts["top_song", "vinyl"][0]["choices"]] == ["small", "medium", "large", "full"]
+    assert layouts["top_songs", "list"] == []
+
+    deck = normalize({"cards": {"top_songs": {"layout": "receipt", "options": {"artist": "on", "album": "off", "nope": "on"}},
+                                "top_song": {"options": {"cover": "huge"}},
+                                "top_albums": {"options": {"numbers": "off"}}}})
+    # Only what differs from the default is kept.
+    assert deck["cards"] == {"top_songs": {"layout": "receipt", "options": {"artist": "on"}},
+                             "top_albums": {"options": {"numbers": "off"}}}
+    chosen = {c.type: dict(c.options) for c in plan(sample_data, deck)}
+    assert chosen["top_songs"] == {"artist": "on"} and chosen["top_albums"] == {"numbers": "off"}
+    # Another layout doesn't have the option, but it's still there when you come back.
+    deck["cards"]["top_songs"]["layout"] = "list"
+    assert normalize(deck)["cards"]["top_songs"]["options"] == {"artist": "on"}
+    assert plan(sample_data, deck)[0].options == ()
+
+
+def test_a_deck_saved_as_square_is_now_portrait():
+    assert normalize({"format": "square"})["format"] == "portrait"
+    assert FORMATS["portrait"] == (1080, 1350)  # fills the most of a phone's feed
+    assert FORMATS["landscape"] == (1440, 1080)  # like the thumbnail a feed makes of a post's image
+
+
+def test_a_song_knows_the_album_it_was_played_from_most(library):
+    end = load_snapshot(str(library("e.xml", [
+        track(1, "Airbag", artist="Radiohead", album="Best Of", plays=2),
+        track(2, "Airbag", artist="Radiohead", album="OK Computer", plays=9),
+        track(3, "Loose File", artist="Radiohead", album="", plays=1),
+    ])))
+    songs = {s.title: s.album for s in build_data(build_report(end), load_art=no_art).songs}
+    assert songs == {"Airbag": "OK Computer", "Loose File": None}

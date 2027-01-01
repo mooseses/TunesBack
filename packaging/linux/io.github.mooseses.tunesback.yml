@@ -2,7 +2,7 @@
 # packaging/linux/packages.sh), copied next to this file as TunesBack.tar.gz.
 id: io.github.mooseses.tunesback
 runtime: org.freedesktop.Platform
-runtime-version: "24.08"
+runtime-version: "26.08"
 sdk: org.freedesktop.Sdk
 command: tunesback
 finish-args:
@@ -24,6 +24,8 @@ finish-args:
   - --filesystem=/mnt:ro
   - --filesystem=xdg-run/gvfs:ro
   - --talk-name=org.freedesktop.FileManager1
+  # KDE's shares can't be seen from here, so TunesBack opens them itself: this finds "homenas.local" on the network.
+  - --system-talk-name=org.freedesktop.Avahi
   - --filesystem=xdg-pictures  # saving Wrapped cards
   - --filesystem=xdg-download
   - --talk-name=com.canonical.AppMenu.Registrar  # KDE's global menu

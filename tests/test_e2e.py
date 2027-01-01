@@ -27,6 +27,8 @@ from .fake_app import END, START, USER  # noqa: E402
 from .fakes import listening  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+# The browser's date in the tests that share one app. TunesBack opens on the last year or two, and the fake services' listening ends with 2025 (fake_app.END).
+TODAY = datetime(2026, 10, 1, 12)
 TIMEOUT = 90_000  # ms: an import, a sync or an analysis
 
 
@@ -77,15 +79,17 @@ def browser():
 
 @pytest.fixture(scope="module")
 def page(app, browser):
-    return open_page(browser, app[0])
+    return open_page(browser, app[0], today=TODAY)
 
 
-def open_page(browser, url):
+def open_page(browser, url, today=None):
     shots = os.environ.get("TUNESBACK_E2E_SHOTS")
     if shots:
         Path(shots).mkdir(parents=True, exist_ok=True)
     context = browser.new_context(viewport={"width": 1228, "height": 800})
     context.set_default_timeout(TIMEOUT)
+    if today:
+        context.clock.set_fixed_time(today)
     page = context.new_page()
     page.problems = []
     page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
@@ -281,7 +285,7 @@ def test_lists_fill_their_tiles(page, size, songs, albums):
 
 
 def test_widget_previews_show_covers(page, browser):
-    fresh = open_page(browser, page.url)  # hasn't loaded any covers, and the standard layout has no Top albums
+    fresh = open_page(browser, page.url, today=TODAY)  # hasn't loaded any covers, and the standard layout has no Top albums
     fresh.get_by_role("button", name="Customize").click()
     fresh.get_by_role("button", name="Add widget").first.click()
     drawer = fresh.get_by_role("dialog", name="Add widgets")
@@ -397,6 +401,119 @@ def card_images(page) -> dict[str, str]:
       }""")
 
 
+def test_a_cards_own_options(page):
+    """What a layout lets you choose: on the preview at once, in the gallery and the next time; Reset undoes it."""
+    expect, dialog = sync_api.expect, page.locator("#card-dialog")
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    before = card_images(page)
+
+    def edit(card, layout):
+        page.get_by_role("button", name=f"Edit the {card} card").click()
+        dialog.locator(".layout-option", has_text=layout).click()
+        expect(dialog.locator(".layout-option", has_text=layout)).to_have_attribute("aria-pressed", "true")
+
+    def shown():
+        """The image in the editor, once it has loaded."""
+        preview = dialog.locator(".editor-preview:not(.loading):not(.updating) img")
+        preview.wait_for()
+        return preview.get_attribute("src")
+
+    edit("Top albums", "Grid")
+    numbers = dialog.get_by_label("Numbers on the covers")
+    expect(numbers).to_be_checked()
+    with_numbers = shown()
+    numbers.uncheck()
+    expect(dialog.locator(".editor-preview img")).not_to_have_attribute("src", with_numbers)
+    expect(dialog.get_by_label("Numbers on the covers")).not_to_be_checked()
+    dialog.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Edit the Top albums card").click()
+    expect(dialog.get_by_label("Numbers on the covers")).not_to_be_checked()
+    dialog.locator(".layout-option", has_text="Stack").click()
+    expect(dialog.get_by_label("Numbers on the covers")).to_have_count(0)  # only that layout has them
+    dialog.get_by_role("button", name="Close").click()
+
+    edit("#1 song", "Vinyl")
+    small = shown()
+    dialog.get_by_role("group", name="Cover size").get_by_role("button", name="Large").click()
+    expect(dialog.locator(".editor-preview img")).not_to_have_attribute("src", small)
+    page.shot("07-wrapped-editor-vinyl")
+    dialog.get_by_role("button", name="Reset").click()
+    expect(dialog.get_by_role("button", name="Reset")).to_have_count(0)
+    dialog.get_by_role("button", name="Close").click()
+
+    edit("Top songs", "Receipt")
+    dialog.get_by_label("Artist").check()
+    dialog.get_by_label("Album").check()  # right after the other: neither is lost
+    expect(dialog.get_by_label("Artist")).to_be_checked()
+    expect(dialog.get_by_label("Album")).to_be_checked()
+    shown()
+    page.shot("07-wrapped-editor-receipt")
+    dialog.get_by_role("button", name="Close").click()
+
+    # A shuffle gives the cards other layouts and themes; what was chosen about a layout stays with it.
+    page.get_by_role("button", name="Shuffle").click()
+    expect(page.locator(".toast", has_text="Shuffled")).to_be_visible()
+    edit("Top songs", "Receipt")
+    expect(dialog.get_by_label("Album")).to_be_checked()
+    dialog.get_by_role("button", name="Close").click()
+
+    page.get_by_role("group", name="Format").get_by_role("button", name="Landscape").click()
+    page.wait_for_function("""() => [...document.querySelectorAll('.card-tile img')].every(
+        (i) => i.complete && Math.abs(i.naturalWidth / i.naturalHeight - 4 / 3) < 0.01)""")
+    box = page.locator(".card-tile").first.bounding_box()
+    assert abs(box["width"] / box["height"] - 4 / 3) < 0.02, box
+    page.shot("07-wrapped-landscape")
+    edit("Top albums", "Grid")
+    shown()
+    page.shot("07-wrapped-editor-landscape")
+    dialog.get_by_role("button", name="Close").click()
+    assert card_images(page) != before
+    assert not page.problems, page.problems
+
+
+def test_quick_changes_to_a_card_are_all_saved(page, app, browser):
+    """Two switches right after each other, where the first one's request takes longer to arrive."""
+    dialog, held = page.locator("#card-dialog"), []
+    page.locator('.nav-item[data-view="wrapped"]').click()
+    page.get_by_role("button", name="Edit the Top songs card").click()
+    dialog.locator(".layout-option", has_text="Receipt").click()
+    sync_api.expect(dialog.locator(".layout-option", has_text="Receipt")).to_have_attribute("aria-pressed", "true")
+    for name in ("Artist", "Album"):
+        dialog.get_by_label(name).uncheck()
+        sync_api.expect(dialog.locator(".editor-preview img")).not_to_have_attribute("src", re.compile(name.lower()))
+    page.route("**/api/cards", lambda route: route.continue_() if held else held.append(route))
+    dialog.get_by_label("Artist").check()
+    dialog.get_by_label("Album").check()
+    page.wait_for_timeout(300)  # the second one has had the time to get ahead
+    with page.expect_request_finished(lambda request: request == held[0].request):
+        held[0].continue_()
+    sync_api.expect(dialog.locator(".editor-preview img")).to_have_attribute("src", re.compile("artist.*album"))
+    page.unroute("**/api/cards")
+    dialog.get_by_role("button", name="Close").click()
+
+    fresh = open_page(browser, app[0], today=TODAY)  # what was saved
+    fresh.locator('.nav-item[data-view="wrapped"]').click()
+    fresh.get_by_role("button", name="Edit the Top songs card").click()
+    for name in ("Artist", "Album"):
+        sync_api.expect(fresh.locator("#card-dialog").get_by_label(name)).to_be_checked()
+    fresh.context.close()
+    assert not page.problems, page.problems
+
+
+def test_an_update_says_what_kind_of_version_it_is(page):
+    page.route("**/api/check_updates", lambda route: route.fulfill(json={
+        "current": "1.0", "available": True, "version": "2.0.0 Release Candidate 1", "tag": "v2.0.0-rc.1", "prerelease": True,
+        "url": "https://example.org", "download": None, "notes": "", "published": "2026-09-01T10:00:00Z"}))
+    page.get_by_role("button", name="Settings").click()
+    page.get_by_role("button", name="About TunesBack").click()
+    page.get_by_role("button", name="Check for Updates").click()
+    sync_api.expect(page.locator(".update-head")).to_contain_text("TunesBack 2.0.0 Release Candidate 1 is available")
+    sync_api.expect(page.locator(".update-head small")).to_have_text("Pre-release · Sep 1, 2026")
+    page.unroute("**/api/check_updates")
+    page.keyboard.press("Escape")
+    assert not page.problems, page.problems
+
+
 def test_wrapped_shows_the_recap_you_just_made(page):
     """The browser keeps card images by their address: another recap's cards need their own."""
     page.locator('.nav-item[data-view="wrapped"]').click()
@@ -451,7 +568,7 @@ def test_whether_a_library_scrobbles(page, app, browser):
 
     # Beta 3 asked whether the sources record "separate" listening: that's a no.
     page.evaluate("""import("/js/api.js").then(({ call }) => call("update_settings", { changes: { recap: { preset: "all", combine: "separate" } } }))""")
-    page = open_page(browser, app[0])
+    page = open_page(browser, app[0], today=TODAY)
     page.locator('.nav-item[data-view="setup"]').click()
     expect(page.locator(".adding-up [aria-pressed=true]")).to_have_text("No")
     page.close()
@@ -480,7 +597,7 @@ def test_listening_age(page, app, browser):
     page.shot("08-age-how")
     assert not page.problems, page.problems
 
-    page = open_page(browser, app[0])  # as after closing TunesBack: nothing but what it saved
+    page = open_page(browser, app[0], today=TODAY)  # as after closing TunesBack: nothing but what it saved
     page.locator('.nav-item[data-view="setup"]').click()
     page.locator(".recap-form").get_by_role("button", name="This year").click()
     page.locator('.nav-item[data-view="age"]').click()
@@ -892,6 +1009,126 @@ def test_plays_from_outside_the_period_are_marked(browser, tmp_path, until, says
         page.context.close()
 
 
+def test_a_library_that_isnt_where_it_was(browser, tmp_path):
+    expect = sync_api.expect
+    exports, home, moved = tmp_path / "exports", tmp_path / "home", tmp_path / "moved"
+    exports.mkdir()
+    home.mkdir()
+    for month in (3, 4):
+        write_library(exports / f"{month}.xml", [track(1, "Airbag", plays=10 * month)], datetime(2024, month, 15))
+    with running(home, "--exports", str(exports)) as (url, _):
+        exports.rename(moved)
+        page = open_page(browser, url)
+        page.locator('.nav-item[data-view="services"]').click()
+        problem = page.locator(".service-error")
+        expect(problem).to_contain_text(f"Can't reach {exports}")
+        page.shot("services-choose-again")
+        page.route("**/api/pick_folder", lambda route: route.fulfill(json={"path": str(moved)}))
+        problem.get_by_role("button", name="Choose again").click()
+        expect(page.locator(".status-pill")).to_have_text("Up to date")
+        expect(page.locator(".service-name .muted")).to_have_text(str(moved))
+        expect(page.locator(".service-stat", has_text="Readings").locator("b")).to_have_text("2")
+        assert not page.problems, page.problems
+        page.context.close()
+
+
+# Whether the card of the #1 song shows its cover (the first of fake_app's), or it doesn't.
+COVER_ON_CARD = """(there) => {
+    const card = document.querySelector('img[alt="#1 song card"]');
+    if (!card?.naturalWidth || card.closest(".loading, .updating")) return false;
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    canvas.drawImage(card, card.naturalWidth / 2, card.naturalHeight * 0.4, 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
+    return there === (Math.abs(r - 204) + Math.abs(g - 128) + Math.abs(b - 51) < 60);
+}"""
+
+
+def test_the_flatpak_signs_in_to_a_nas_itself(browser, tmp_path):
+    expect = sync_api.expect
+    with running(tmp_path, "--nas-flatpak") as (url, info):
+        locked = Path(info["locked"])
+        locked.touch()  # nowhere to keep the password at first
+        page = open_page(browser, url)
+        notice, dialog, toast = page.locator("#notice"), page.locator("#message-dialog"), page.locator(".toast", has_text="is connected")
+        expect(notice).to_contain_text("Your songs are on HomeNAS")
+        page.locator('.nav-item[data-view="services"]').click()
+        problem = page.locator(".service-error")
+        expect(problem).to_contain_text("“Exports” is on homenas.local, which isn't connected.")
+        page.shot("nas-flatpak-1-services")
+
+        # From the library's card: a wrong password first, then the right one. It's one computer: the songs are there too.
+        problem.get_by_role("button", name="Connect").click()
+        expect(dialog.locator("h2")).to_have_text("Connect to homenas.local")
+        name, password = dialog.get_by_label("User name on homenas.local"), dialog.get_by_label("Password on homenas.local")
+        name.fill(USER)
+        name.press("Enter")
+        expect(password).to_be_focused()
+        password.fill("wrong")
+        page.shot("nas-flatpak-2-sign-in")
+        password.press("Enter")
+        expect(dialog.locator(".oobe-result.error")).to_have_text("homenas.local doesn't accept that user name and password.")
+        page.shot("nas-flatpak-3-wrong")
+        password.fill("secret")
+        dialog.get_by_role("button", name="Sign in").click()
+        expect(toast).to_contain_text("homenas.local is connected. Your password store isn't open, so TunesBack will ask again next time.")
+        page.shot("nas-flatpak-4-not-kept")
+        expect(dialog).to_be_hidden()
+        expect(problem).to_have_count(0)
+        expect(notice).to_be_hidden()
+        expect(page.locator(".service-name .muted")).to_have_text("smb://homenas.local/My Music/Exports")
+        expect(page.locator(".service-stat", has_text="Readings").locator("b")).to_have_text("1")
+        page.locator('.nav-item[data-view="overview"]').click()
+        expect(page.locator(".art.loaded").first).to_be_visible()
+        page.shot("nas-flatpak-5-covers")
+        page.locator('.nav-item[data-view="wrapped"]').click()
+        page.wait_for_function(COVER_ON_CARD, arg=True)
+
+        # Removing the library signs out. Added again without connecting, no page has covers and the reminder says why.
+        page.locator('.nav-item[data-view="services"]').click()
+        page.get_by_role("button", name="Remove").click()
+        page.locator("dialog[open]").get_by_role("button", name="Remove").click()
+        page.get_by_role("button", name="Get started").click()
+        page.get_by_role("button", name="Continue").click()
+        page.locator(".oobe-option", has_text="On a network drive").click()
+        page.locator("#oobe-root").fill(str(Path(info["home"]) / "NAS" / "My Music" / "Exports"))
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Use this library").click()
+        page.locator(".oobe-heading", has_text="Got it!").wait_for()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Skip for now").click()
+        expect(page.locator(".oobe-heading")).to_have_text("Your songs are on HomeNAS")
+        page.get_by_role("button", name="Skip for now").click()
+        page.get_by_role("button", name="See my stats").click()
+        expect(notice).to_be_visible()
+        expect(notice).to_contain_text("Your songs are on HomeNAS, which isn't connected")
+        expect(page.locator(".art").first).to_be_visible()
+        expect(page.locator(".art.loaded")).to_have_count(0)
+        page.shot("nas-flatpak-6-signed-out")
+        page.locator('.nav-item[data-view="wrapped"]').click()
+        page.wait_for_function(COVER_ON_CARD, arg=False)
+        notice.get_by_role("button", name="Connect").click()
+        dialog.get_by_label("User name on HomeNAS").fill(USER)
+        dialog.get_by_label("Password on HomeNAS").fill("secret")
+        dialog.get_by_role("button", name="Sign in").click()
+        page.wait_for_function(COVER_ON_CARD, arg=True)
+        page.shot("nas-flatpak-7-cards")
+
+        # From the reminder, after starting over: that signs out.
+        locked.unlink()
+        for action, args in (("reset_all", "{}"), ("update_settings", '{"changes": {"setup_done": true}}')):
+            page.evaluate("""([action, body]) => fetch(`/api/${action}`, {method: "POST", body, headers: {"Content-Type": "application/json",
+                "X-TunesBack-Token": document.querySelector("meta[name=tunesback-token]").content}})""", [action, args])
+        page.reload()
+        notice.get_by_role("button", name="Connect").click()
+        dialog.get_by_label("User name on HomeNAS").fill(USER)
+        dialog.get_by_label("Password on HomeNAS").fill("secret")
+        dialog.get_by_role("button", name="Sign in").click()
+        expect(toast).to_have_text("HomeNAS is connected")
+        expect(notice).to_be_hidden()
+        assert not page.problems, page.problems
+        page.context.close()
+
+
 def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
     expect = sync_api.expect
     with running(tmp_path, "--nas") as (url, info):
@@ -966,6 +1203,9 @@ def test_songs_on_a_nas_that_isnt_connected(browser, tmp_path):
         setup.get_by_role("button", name="Connect").click()
         setup.get_by_role("button", name="Continue").click()
         expect(setup.locator(".oobe-title")).to_have_text("You're all set")
-        setup.get_by_role("button", name="See my stats").click()
+        with page.expect_response("**/api/analyze"):
+            setup.get_by_role("button", name="See my stats").click()
         expect(setup).to_be_hidden()
+        page.wait_for_timeout(500)
+        expect(notice).to_be_hidden()
         assert not page.problems, page.problems

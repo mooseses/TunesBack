@@ -99,13 +99,13 @@ PAGES = {
       <p class="lead" style="position:absolute;left:72px;top:392px;width:820px;font-size:30px">Stats and Wrapped cards for iTunes, Apple Music, Last.fm, ListenBrainz and Spotify.</p>
       <img class="shot" src="shots/overview-dark.jpg" style="position:absolute;left:150px;top:520px;width:1100px;transform:rotate(-4deg)">
       <div style="position:absolute;left:72px;bottom:60px;display:flex;gap:12px;align-items:center">
-        <span class="pill" style="box-shadow:0 10px 30px rgba(0,0,0,0.45)">TunesBack 2.0 Beta</span><span class="tag">Free</span><span class="tag">Mac · Windows · Linux</span></div>
+        <span class="pill" style="box-shadow:0 10px 30px rgba(0,0,0,0.45)">TunesBack 2.0</span><span class="tag">Free</span><span class="tag">Mac · Windows · Linux</span></div>
     """),
     # Wrapped cards, fanned out.
     "cards-portrait": ((1080, 1350), f"""
       <div style="position:absolute;left:72px;top:68px">{BRAND}</div>
       <h1 style="position:absolute;left:72px;top:150px;width:940px;font-size:86px">Wrapped,<br>for the music <em>you own</em>.</h1>
-      <p class="lead" style="position:absolute;left:72px;top:352px;width:900px;font-size:30px">Story and square cards in every layout and nine themes. Shuffle, and every card gets its own look.</p>
+      <p class="lead" style="position:absolute;left:72px;top:352px;width:900px;font-size:30px">Story, portrait and landscape cards in every layout and nine themes. Shuffle, and every card gets its own look.</p>
       {fan(["albums", "songs", "song", "artists", "minutes"], 330, 540, 520, 175, 7, 46)}
       <div class="foot" style="left:72px;right:72px;bottom:52px;font-size:24px"><span>Free for Mac, Windows and Linux</span><span>{SITE}</span></div>
     """),

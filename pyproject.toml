@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tunesback"
-version = "2.0.0b4"
+version = "2.0.0rc1"
 description = "Year-in-review statistics for your music library"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -17,6 +17,9 @@ dependencies = [
   "python-dateutil>=2.8",
   "resvg-py>=0.5",
   "certifi",
+  # Opening network shares from the Flatpak on KDE.
+  "smbprotocol>=1.15; sys_platform == 'linux'",
+  "jeepney>=0.8; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]

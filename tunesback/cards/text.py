@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import Optional, Sequence
 
 from .fonts import FontSpec, text_width, vertical_metrics
 
@@ -110,7 +110,7 @@ def _cut(text: str, style: Style, size: float, max_width: float) -> str:
     # Don't leave a dangling accent, joiner or separator.
     while head and unicodedata.category(head[-1]) in ("Mn", "Me", "Cf", "Zs"):
         head = head[:-1]
-    head = head.rstrip(" ,;:-–—/(")
+    head = head.rstrip(" ,;:-–—/(.")
     return (head + ELLIPSIS) if head else ELLIPSIS
 
 
@@ -157,3 +157,11 @@ def fit(text: str, style: Style, max_width: float, max_lines: Optional[int] = No
 def _block(lines: list[str], size: float, style: Style) -> Block:
     width = max((_measure(line, style, size) for line in lines), default=0.0)
     return Block(tuple(lines), size, style, width)
+
+
+def fit_all(texts: Sequence[str], style: Style, max_width: float) -> list[Block]:
+    """Fit the lines of a list, all in one size: a long one makes the whole list a little smaller, then is cut short."""
+    blocks = [fit(text, style.but(min_size=style.size * 0.85), max_width) for text in texts]
+    size = min((b.size for b in blocks if b.lines), default=style.size)
+    return [b if b.size == size else fit(text, style.but(size=size, min_size=size), max_width)
+            for text, b in zip(texts, blocks)]

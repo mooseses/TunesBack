@@ -28,6 +28,8 @@ export function setCardFlags(flags) {
  *  cards of a recap: the browser keeps images by address, and another recap's look the same otherwise. */
 export function cardImageUrl(card, format, size, seed, rank, extra) {
   const query = new URLSearchParams({ s: seed, r: rank, token, ...cardFlags, ...extra });
+  const options = Object.entries(card.options ?? {});
+  if (options.length) query.set("o", options.map(([id, value]) => `${id}:${value}`).join(","));
   return `/api/card/${card.type}/${card.layout}/${card.theme}/${format}/${size}.jpg?${query}`;
 }
 
@@ -49,6 +51,11 @@ export function cachedArtwork(location) {
 /** Ask again for the covers that weren't there, e.g. once their drive is connected. */
 export function forgetMissingArtwork() {
   for (const [location, uri] of artCache) if (!uri) artCache.delete(location);
+}
+
+/** Ask again for all of them: removing a library can sign out of the drive they're on. */
+export function forgetArtwork() {
+  artCache.clear();
 }
 
 export function requestArtwork(location, tile) {

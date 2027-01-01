@@ -101,9 +101,9 @@ def test_setup_reading_analysis_and_cards(server, library, tmp_path):
     api(server, "update_settings", changes={"age_cards": False})
 
     # Changing the design is saved with the settings.
-    designed = api(server, "cards", deck={"format": "square", "theme": "paper", "seed": 3,
+    designed = api(server, "cards", deck={"format": "landscape", "theme": "paper", "seed": 3,
                                           "cards": {"top_songs": {"hidden": True}}})
-    assert designed["deck"]["format"] == "square" and all(c["theme"] == "paper" for c in designed["cards"])
+    assert designed["deck"]["format"] == "landscape" and all(c["theme"] == "paper" for c in designed["cards"])
     assert api(server, "state")["settings"]["cards"]["theme"] == "paper"
 
     out = tmp_path / "out"
@@ -111,6 +111,18 @@ def test_setup_reading_analysis_and_cards(server, library, tmp_path):
     assert saved["saved"] == len(designed["cards"]) - 1  # the hidden card is left out
     assert api(server, "save_cards", types=["top_songs"], folder=str(out))["saved"] == 1
     assert len(list(out.glob("*.jpg"))) == len(designed["cards"])
+
+    # A layout's own options go into the card's address, and into what's saved.
+    [receipt] = [c for c in api(server, "cards", deck={"cards": {"top_songs": {
+        "layout": "receipt", "theme": "paper", "options": {"artist": "on"}}}})["cards"] if c["type"] == "top_songs"]
+    assert receipt["options"] == {"artist": "on"}
+    address = f"/api/card/top_songs/receipt/paper/story/full.jpg?s=0&r=plays&token={server.token}"
+    plain, with_artist = (request(server, "GET", address + extra)[1] for extra in ("", "&o=artist:on"))
+    assert plain[:2] == with_artist[:2] == b"\xff\xd8" and plain != with_artist
+    assert request(server, "GET", address + "&o=nope:on,artist:maybe")[1] == plain
+    api(server, "save_cards", types=["top_songs"], folder=str(tmp_path / "one"))
+    [saved_card] = (tmp_path / "one").glob("*.jpg")
+    assert saved_card.read_bytes() == with_artist
 
 
 def test_add_library_rejects_other_files(server, tmp_path):

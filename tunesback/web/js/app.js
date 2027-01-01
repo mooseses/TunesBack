@@ -30,7 +30,7 @@ export const state = {
   settings: {},
   sources: [],
   readings: [],
-  readProblems: new Map(), // a library's path -> why it couldn't be read last time
+  readProblems: new Map(), // a library's path -> why it couldn't be read last time: {error, missing, drive}
   openSetup: (options) => openSetup(options),
   startId: undefined, // for a library on its own, the readings to recap between (null: from the beginning)
   endId: undefined,
@@ -446,7 +446,11 @@ export async function runAnalysis({ quiet = false } = {}) {
 
 /** Show first-run set-up; when it finishes, load the library and show a recap. */
 function openSetup(options = {}) {
-  openOnboarding({ finish: () => showLibrary({ recap: true }), ...options });
+  const finish = async () => {
+    await showLibrary({ recap: true });
+    remindAboutDrives(driveConnected); // connecting it can be skipped there
+  };
+  openOnboarding({ finish, ...options });
 }
 
 async function showLibrary({ recap }) {
@@ -484,12 +488,18 @@ async function init() {
     return;
   }
   await showLibrary({ recap: true });
-  remindAboutDrives(() => {
-    state.deck = null; // draw the cards again, with covers
-    render();
-  });
+  remindAboutDrives(driveConnected);
   syncInBackground();
   checkUpdatesInBackground();
+}
+
+/** A drive was connected: album covers are on it, and maybe a library. */
+export async function driveConnected() {
+  state.deck = null; // draw the cards again
+  render();
+  remindAboutDrives(driveConnected); // the next one, if there is one
+  await setup.refresh({ quiet: true });
+  if (state.view === "services") render();
 }
 
 /** Once a day (if turned on): say so when there's a newer TunesBack on GitHub. */

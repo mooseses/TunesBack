@@ -7,15 +7,15 @@ import { h, icon, segmented, toast } from "../util.js";
 
 let options = null; // card types, layouts and themes (never changes)
 let loading = null; // the request for the current deck, while it runs
+let sent = Promise.resolve(); // the last request for a deck: the next one waits for it, so the newest design is saved last
 const shown = new Map(); // card type -> URL of the image currently on screen
 
 /** Ask for the deck (optionally saving a changed design), then redraw. */
 async function load(deck) {
   const rank_by = state.settings.rank_by;
-  const request = Promise.all([
-    options ? Promise.resolve(options) : call("card_options"),
-    call("cards", deck ? { deck, rank_by } : { rank_by }),
-  ]);
+  const cards = () => call("cards", deck ? { deck, rank_by } : { rank_by });
+  sent = sent.then(cards, cards);
+  const request = Promise.all([options ? Promise.resolve(options) : call("card_options"), sent]);
   loading = request;
   const [opts, result] = await request;
   if (loading !== request) return; // a newer request replaced this one
@@ -64,7 +64,7 @@ export function render(root) {
       h("div.style-group.grow", h("span.label", "Theme"),
         themeChips(deck.theme, (theme) => change({ ...deck, theme, cards: withoutKey(deck.cards, "theme") }))),
       shuffleButton),
-    h(`div.gallery${deck.format === "square" ? ".square" : ""}`, cards.map(tile)),
+    h(`div.gallery.${deck.format}`, cards.map(tile)),
     saveBar(visible));
 }
 
@@ -147,10 +147,9 @@ function change(deck) {
 function shuffle() {
   const before = state.deck.deck;
   const seed = 1 + Math.floor(Math.random() * 2 ** 31);
-  // A shuffle redesigns every card, each with its own layout and theme (so the deck becomes
-  // Mix); per-card choices start over and hidden cards stay hidden.
-  const cards = {};
-  for (const [type, choice] of Object.entries(before.cards)) if (choice.hidden) cards[type] = { hidden: true };
+  // A shuffle gives every card its own layout and theme (so the deck becomes Mix), also those
+  // that had one chosen. Hidden cards stay hidden, and layouts keep their options.
+  const cards = withoutKey(withoutKey(before.cards, "layout"), "theme");
   change({ ...before, seed, theme: "mix", cards });
   toast("Shuffled: every card has its own design", { action: { label: "Undo", run: () => change(before) } });
 }
@@ -218,24 +217,35 @@ function renderEditor() {
   const own = deck.cards[card.type] || {};
   const type = options.cards.find((c) => c.id === card.type);
   const setOwn = (changes) => {
-    const next = { ...own, ...changes };
+    const { deck } = state.deck; // as it is now: a click can come before the last one is drawn
+    const next = { ...deck.cards[card.type], ...changes };
     for (const key of Object.keys(next)) if (next[key] === null || next[key] === false) delete next[key];
     const cards = { ...deck.cards };
     if (Object.keys(next).length) cards[card.type] = next; else delete cards[card.type];
     change({ ...deck, cards });
   };
+  const setOption = (id, value) => setOwn({ options: { ...state.deck.deck.cards[card.type]?.options, [id]: value } });
 
   const preview = h("img", { alt: `${card.name} card` });
-  const frame = h(`div.editor-preview${deck.format === "square" ? ".square" : ""}`, preview);
+  const frame = h(`div.editor-preview.${deck.format}`, preview);
   showImage(preview, frame, `editor:${card.type}`, url(card, "preview"));
 
   const layouts = h("div.layout-options", type.layouts.map((layout) => {
     const option = h("button.layout-option", { type: "button", "aria-pressed": String(layout.id === card.layout), onclick: () => setOwn({ layout: layout.id }) },
-      h(`span.layout-thumb${deck.format === "square" ? ".square" : ""}`,
-        h("img", { src: url({ ...card, layout: layout.id }, "thumb"), alt: "", loading: "lazy" })),
+      h(`span.layout-thumb.${deck.format}`,
+        h("img", { src: url({ ...card, layout: layout.id, options: own.options }, "thumb"), alt: "", loading: "lazy" })),
       h("span", layout.name));
     return option;
   }));
+  const layoutOptions = type.layouts.find((l) => l.id === card.layout).options.map((option) => {
+    const value = card.options[option.id] ?? option.default;
+    if (option.choices.length) {
+      return h("div.editor-option", h("span", option.name),
+        segmented(option.choices.map((c) => [c.id, c.name]), value, (chosen) => setOption(option.id, chosen), option.name));
+    }
+    return h("label.switch.editor-option", h("span", option.name),
+      h("input", { type: "checkbox", checked: value === "on", onchange: (e) => setOption(option.id, e.target.checked ? "on" : "off") }));
+  });
   const deckTheme = deck.theme === "mix" ? "Mix" : themeName(deck.theme);
 
   dialog.replaceChildren(
@@ -245,6 +255,7 @@ function renderEditor() {
       frame,
       h("div.editor-side",
         h("div.editor-section", h("span.label", "Layout"), layouts),
+        layoutOptions.length > 0 && h("div.editor-section", h("span.label", "Options"), layoutOptions),
         h("div.editor-section", h("span.label", "Theme"),
           themeChips(own.theme ?? null, (theme) => setOwn({ theme }), { inherit: `Deck (${deckTheme})` })),
         h("div.editor-actions",
@@ -260,7 +271,8 @@ function renderEditor() {
           }, icon("shuffle"), "Shuffle this card"),
           h("button.btn", { onclick: () => { setOwn({ hidden: !card.hidden }); if (!card.hidden) state.selectedCards.delete(card.type); } },
             icon("hidden"), card.hidden ? "Show in deck" : "Hide from deck"),
-          (own.layout || own.theme) && h("button.btn.btn-ghost", { onclick: () => setOwn({ layout: null, theme: null }) }, "Reset"),
+          (own.layout || own.theme || own.options)
+            && h("button.btn.btn-ghost", { onclick: () => setOwn({ layout: null, theme: null, options: null }) }, "Reset"),
           h("button.btn.btn-primary", { onclick: () => save([card.type]) }, icon("download"), "Save image")))),
   );
 }

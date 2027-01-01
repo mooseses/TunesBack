@@ -27,6 +27,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
+from . import shares
+from .art import drives, locations
 from .model import Snapshot, Track, normalize_key
 from .sources import foobar2000, itunes_xml, others, rockbox
 from .sources.plays import Play, SourceRemoved, match_log
@@ -121,6 +123,24 @@ class ReadingResult:
     reading: Optional[dict] = None
     error: Optional[str] = None
     plays: int = 0
+    drive: Optional[drives.Drive] = None  # what to connect to read it
+
+
+def _out_of_reach(path: str) -> ReadingResult:
+    if locations.is_stand_in(path):
+        return ReadingResult("error", error=(
+            f"TunesBack's Flatpak lost its access to “{os.path.basename(path)}”. Choose it again to go on: your "
+            "readings are kept."))
+    return ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")
+
+
+def _lost_on(share: str) -> ReadingResult:
+    """Nothing is at an address on a share."""
+    drive = drives.of_share(share)
+    if drives.is_connected(drive):
+        return ReadingResult("error", error=f"Can't find {share} anymore. Was it moved?")
+    name = share.rpartition("/")[2]
+    return ReadingResult("error", error=f"“{name}” is on {drive.host}, which isn't connected.", drive=drive)
 
 
 def _now() -> str:
@@ -237,6 +257,33 @@ class LibraryStore:
         with self._lock, self._db:
             self._db.execute("UPDATE sources SET path = ? WHERE id = ?", (path, source_id))
 
+    def move_source(self, source_id: int, path: str) -> None:
+        """A library is somewhere else now: the files read before are known there too, not read again."""
+        with self._lock, self._db:
+            old = self._must_exist(source_id)["path"]
+            self._db.execute("UPDATE sources SET path = ? WHERE id = ?", (path, source_id))
+            self._db.execute("""UPDATE OR IGNORE readings SET file_path = ? || substr(file_path, length(?) + 1)
+                                WHERE source_id = ? AND (file_path = ? OR substr(file_path, 1, length(?) + 1) = ? || '/')""",
+                             (path, old, source_id, old, old, old))
+        log.info("%s is now at %s", old, path)
+
+    def _follow(self, source: dict) -> tuple[str, Optional[str]]:
+        """A library's path, or the one its drive is at now, and its address if TunesBack can read it on a share itself."""
+        path = source["path"]
+        there = shares.exists(path)
+        share = locations.on_share(path) if source["mode"] != "database" else None  # SQLite only opens real files
+        if not there and locations.is_stand_in(path):
+            share = source["options"].get("share")
+        elif share != source["options"].get("share"):
+            self.set_options(source["id"], share=share)  # a stand-in doesn't say so once it's lost
+        now = locations.real_path(path) if there else locations.moved_to(path) or path
+        if share and (locations.is_stand_in(now) or not there and now == path) and shares.exists(share):
+            now = share
+        if now == path or self.find_source(source["kind"], now):  # added again since
+            return path, share
+        self.move_source(source["id"], now)
+        return now, share
+
     def set_options(self, source_id: int, **changes) -> dict:
         """Merge changes into a source's options (e.g. how far a sync got)."""
         with self._lock, self._db:
@@ -268,21 +315,24 @@ class LibraryStore:
             return [ReadingResult("error", error="That library is no longer set up.")]
         if source["mode"] == "device":
             return self.read_device(source_id)
+        if source["mode"] not in ("file", "folder", "database"):
+            return []  # play sources are synced, not read
+        path, share = self._follow(source)
         if source["mode"] == "database":
             return self.read_database(source_id)
-        if source["mode"] not in ("file", "folder"):
-            return []  # play sources are synced, not read
+        if share and not shares.exists(path):
+            return [_lost_on(share)]
         if source["mode"] == "folder":
-            return self.import_folder(source_id, source["path"], origin="automatic")
-        return [self.read_file(source_id, source["path"], origin="automatic")]
+            return self.import_folder(source_id, path, origin="automatic")
+        return [self.read_file(source_id, path, origin="automatic")]
 
     def _format(self, source_id: int):
         source = self.source(source_id)
         return FORMATS.get(source["kind"] if source else "itunes", itunes_xml)
 
     def import_folder(self, source_id: int, folder: str, origin: str = "imported") -> list[ReadingResult]:
-        if not os.path.isdir(folder):
-            return [ReadingResult("error", error=f"Can't reach {folder}. Is the drive connected?")]
+        if not shares.isdir(folder):
+            return [_out_of_reach(folder)]
         return [self.read_file(source_id, info.path, origin, info.date)
                 for info in self._format(source_id).scan_folder(folder)]
 
@@ -296,9 +346,9 @@ class LibraryStore:
 
     def _take_reading(self, source_id: int, path: str, origin: str, load) -> ReadingResult:
         try:
-            st = os.stat(path)
+            st = shares.stat(path)
         except OSError:
-            return ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")
+            return _out_of_reach(path)
         stamp = (st.st_mtime, st.st_size)
         existing = self._read_before(source_id, path, stamp)
         if existing:
@@ -312,10 +362,10 @@ class LibraryStore:
         return ReadingResult("new", reading=self._reading(reading_id))
 
     def _read_before(self, source_id: int, path: str, stamp: Sequence) -> Optional[dict]:
-        """The reading that was taken of this very file."""
+        """The reading that was taken of this very file. (KDE leaves out the fraction of the second it was changed in.)"""
         with self._lock:
             row = self._db.execute(
-                "SELECT id FROM readings WHERE source_id = ? AND file_path = ? AND file_mtime = ? AND file_size = ?",
+                "SELECT id FROM readings WHERE source_id = ? AND file_path = ? AND ABS(file_mtime - ?) < 1 AND file_size = ?",
                 (source_id, path, *stamp)).fetchone()
         return self._reading(row["id"]) if row else None
 
@@ -361,7 +411,7 @@ class LibraryStore:
                 layout = others.Layout(**known["layout"]) if known.get("layout") else None
                 contents = others.read(path, known.get("person"), layout)
         except OSError:
-            return [ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")]
+            return [_out_of_reach(path)]
         except ValueError as e:
             return [ReadingResult("error", error=str(e))]
         if path != source["path"]:

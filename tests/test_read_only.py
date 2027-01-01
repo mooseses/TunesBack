@@ -1,6 +1,7 @@
 """TunesBack only reads from Last.fm, ListenBrainz, Plex and the other services: it never scrobbles,
-loves, deletes or edits anything there. A bug on that path would damage someone's history
-for good, so these tests fail as soon as code that could write appears.
+loves, deletes or edits anything there. Nor does it change anything on a network share. A bug on that
+path would damage someone's history or music for good, so these tests fail as soon as code that could
+write appears.
 
 One request isn't a plain read: signing in to Plex starts with asking plex.tv for a code. It
 belongs to nobody yet, and changes nothing of anyone's.
@@ -66,3 +67,15 @@ def test_the_http_client_only_has_get():
 
     public = {name for name in vars(Client) if not name.startswith("_") and callable(getattr(Client, name))}
     assert public == {"get"}, f"new ways to call a service: {public - {'get'}}"
+
+
+def test_shares_are_only_read():
+    """Only shares.py talks to a share, through these functions, and opens files for reading."""
+    found = {path.relative_to(PACKAGE).as_posix() for path, text in sources() if re.search(r"\bimport smb|\bfrom smb", text)}
+    assert found == {"shares.py", "cards/selftest.py"}
+    tree = ast.parse((PACKAGE / "shares.py").read_text(encoding="utf-8"))
+    asked = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_ask"]
+    assert {node.args[1].value for node in asked} == {"open_file", "listdir", "stat"}
+    assert [kw.value.value for node in asked for kw in node.keywords if kw.arg == "mode"] == ["rb"]
+    direct = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "_client()"}
+    assert direct == {"register_session"}

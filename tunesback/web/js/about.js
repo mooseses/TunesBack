@@ -14,7 +14,7 @@ export const POLICIES = {
   plex: { name: "Plex", url: "https://www.plex.tv/about/privacy-legal/" },
   github: { name: "GitHub", url: "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" },
 };
-const EFFECTIVE = "December 31, 2026";
+const EFFECTIVE = "January 1, 2027";
 
 /** A link that opens in the system browser (the desktop window can't navigate away). */
 export function externalLink(url, ...children) {
@@ -119,7 +119,7 @@ export function updateCard(result, { skippable = false } = {}) {
   return h("div.update-card",
     h("div.update-head",
       h("b", `TunesBack ${result.version} is available`),
-      h("small.muted", [result.prerelease ? "Beta" : "", published].filter(Boolean).join(" · "))),
+      h("small.muted", [result.prerelease ? "Pre-release" : "", published].filter(Boolean).join(" · "))),
     result.notes && h("div.update-notes", notesLines(result.notes)),
     h("div.update-actions",
       result.download && h("button.btn.btn-primary", { onclick: () => openLink(result.download) }, icon("download"), "Download"),
@@ -178,12 +178,15 @@ export function privacyPolicy() {
     section("We don't collect anything",
       "Not your library, not your listening history, not how you use the app, not crash reports. Nothing reaches us, because there's nothing for it to reach."),
     section("Online features: you're in charge",
-      "TunesBack goes online only when you use a feature that needs to:",
+      "TunesBack uses the network only for features that need it:",
       h("ul",
         h("li", h("b", "Last.fm"), ": to read your scrobbles with the user name (and API key) you give it, and to fetch album covers."),
         h("li", h("b", "ListenBrainz"), ": to read your listens, with album covers from the Cover Art Archive."),
         h("li", h("b", "Plex"), ": to sign you in on plex.tv and find your server there, then to read what you played, and album covers, "
           + "from the server itself. The sign-in is kept on this computer, and is only ever sent to Plex and to your server."),
+        h("li", h("b", "Your network drive"), ": to read album covers, and your library if it's there. Usually your system connects the drive, "
+          + "and TunesBack never sees your password. Only the Flatpak on KDE has to sign in itself: it keeps your user name and password "
+          + "on this computer, the password encrypted with a key from your system's password store, and only uses them to sign in to that drive."),
         h("li", h("b", "GitHub"), ": to see whether there's a newer TunesBack, once a day and when you press Check for Updates. "
           + "Nothing about you is sent; turn the daily check off in Settings.")),
       h("p", "These requests go straight from your computer to those services. Like any website, they can see things such as your IP address "
@@ -195,8 +198,8 @@ export function privacyPolicy() {
     section("Sharing is your call",
       "Wrapped cards are saved only where you save them. Once you post them, what happens next is up to you and the place you post them."),
     section("Take it all back",
-      "Remove a source on the Services or Library page and TunesBack deletes what it imported from it, and how it signed in. "
-      + "(Plex keeps its side of a sign-in until you remove TunesBack under Settings → Authorized Devices there.) To erase everything, quit TunesBack and delete its folders "
+      "Remove a source on the Services or Library page and TunesBack deletes what it imported from it, and how it signed in, "
+      + "including to a network drive that no other source uses. (Plex keeps its side of a sign-in until you remove TunesBack under Settings → Authorized Devices there.) To erase everything, quit TunesBack and delete its folders "
       + "(the Dev space lists where they are)."),
     section("If this ever changes",
       "Any change to this policy will be announced in the release notes before it ships. Questions? Ask on ",
