@@ -97,6 +97,9 @@ def open_page(browser, url, today=None):
     page.on("response", lambda r: r.status >= 500 and page.problems.append(f"{r.status} from {r.url}"))
     page.shot = lambda name: shots and page.screenshot(path=str(Path(shots) / f"{name}.png"))
     page.goto(url)
+    # Started: a test that opens a screen itself mustn't get the Welcome page on top of it.
+    page.evaluate("""async () => { window.appState = (await import("/js/app.js")).state; }""")
+    page.wait_for_function("window.appState.info")
     return page
 
 
