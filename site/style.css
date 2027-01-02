@@ -89,7 +89,7 @@ img { max-width: 100%; display: block; }
   display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; margin-top: 6px;
   background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px;
 }
-.hero-title { font-size: clamp(36px, 6.2vw, 64px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.04; max-width: 900px; }
+.hero-title { font-size: clamp(36px, 6.2vw, 64px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.04; max-width: 900px; text-wrap: balance; }
 .hero-lead { font-size: clamp(17px, 2vw, 20px); color: var(--muted); max-width: 680px; }
 .hero-lead b { color: var(--text); font-weight: 700; }
 .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
