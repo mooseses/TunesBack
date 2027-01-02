@@ -21,8 +21,8 @@ TunesBack uses the network only for features that need it:
 - **Last.fm**: to read your scrobbles with the user name (and API key) you give it, and to fetch album covers.
 - **ListenBrainz**: to read your listens, with album covers from the Cover Art Archive.
 - **Plex**: to sign you in on plex.tv and find your server there, then to read what you played, and album covers, from the server itself. The sign-in is kept on this computer, and is only ever sent to Plex and to your server.
-- **Your network drive**: to read album covers, and your library if it's there. Usually your system connects the drive, and TunesBack never sees your password. Only the Flatpak on KDE has to sign in itself: it keeps your user name and password on this computer, the password encrypted with a key from your system's password store, and only uses them to sign in to that drive.
-- **GitHub**: to see whether there's a newer TunesBack, once a day and when you press Check for Updates. Nothing about you is sent; turn the daily check off in Settings. The version from the Microsoft Store doesn't ask: the Store updates it.
+- **Your network drive**: to read album covers, and your library if it's there. Usually your system connects the drive, and TunesBack never sees your password. Only the Flatpak and the snap on KDE have to sign in themselves: TunesBack then keeps your user name and password on this computer, the password encrypted with a key from your system's password store, and only uses them to sign in to that drive.
+- **GitHub**: to see whether there's a newer TunesBack, once a day and when you press Check for Updates. Nothing about you is sent; turn the daily check off in Settings. The versions from the Microsoft Store and the Snap Store don't ask: the stores update them.
 
 These requests go straight from your computer to those services. Like any website, they can see things such as your IP address and what was asked for, and their own privacy policies decide what happens next. **TunesBack can't control what they collect**, so please read their policies before you connect:
 

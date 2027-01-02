@@ -26,12 +26,20 @@ NOTES_LIMIT = 4000
 
 @functools.lru_cache(maxsize=None)
 def from_store() -> bool:
-    """Whether this copy came from the Microsoft Store, which then also updates it. Only that
-    version is a package with a name of its own (packaging/windows_store.py)."""
+    """Whether this copy came from the Microsoft Store or the Snap Store, which then also update it.
+    On Windows, only that version is a package with a name of its own (packaging/windows_store.py)."""
+    if in_snap():
+        return True
     if platform.system() != "Windows" or not getattr(sys, "frozen", False):
         return False
     no_package = 15700  # APPMODEL_ERROR_NO_PACKAGE
     return ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(ctypes.c_uint32(0)), None) != no_package
+
+
+def in_snap() -> bool:
+    """Whether this copy is the snap. (The variable is inherited: started from another snap, it's that one's.)"""
+    snap = os.environ.get("SNAP")
+    return bool(snap and getattr(sys, "frozen", False)) and Path(sys.executable).is_relative_to(snap)
 
 
 def install_kind() -> Optional[str]:

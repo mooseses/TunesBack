@@ -662,3 +662,12 @@ def test_elsewhere_the_system_asks_for_the_password(start, nas, monkeypatch):
         monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
         monkeypatch.setattr(connect, "IN_FLATPAK", flatpak)
         assert not connect.by_itself()
+
+
+def test_a_snap_on_kde_opens_the_share_itself_too(monkeypatch):
+    monkeypatch.setattr(connect, "SYSTEM", "Linux")
+    monkeypatch.setattr(connect, "IN_FLATPAK", False)
+    monkeypatch.setattr(connect, "IN_SNAP", True)
+    for desktop, itself in (("KDE", True), ("ubuntu:GNOME", False)):  # GNOME's own connections are open to snaps
+        monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
+        assert connect.by_itself() is itself

@@ -129,7 +129,7 @@ class ReadingResult:
 def _out_of_reach(path: str) -> ReadingResult:
     if locations.is_stand_in(path):
         return ReadingResult("error", error=(
-            f"TunesBack's Flatpak lost its access to “{os.path.basename(path)}”. Choose it again to go on: your "
+            f"TunesBack lost its access to “{os.path.basename(path)}”. Choose it again to go on: your "
             "readings are kept."))
     return ReadingResult("error", error=f"Can't reach {path}. Is the drive connected?")
 

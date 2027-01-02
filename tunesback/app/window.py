@@ -62,7 +62,7 @@ def prepare_qt_sandbox() -> None:
 
     The sandbox needs unprivileged user namespaces, which Ubuntu 23.10+ blocks
     for apps without an AppArmor profile (such as an AppImage), Flatpak has its
-    own sandbox that Chromium's can't nest in, and Chromium refuses to sandbox
+    own sandbox that Chromium's can't nest in, as do snaps, and Chromium refuses to sandbox
     as root. The window only shows TunesBack's own pages.
     """
     if SYSTEM != "linux":
@@ -71,7 +71,7 @@ def prepare_qt_sandbox() -> None:
         restricted = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").read_text().strip() == "1"
     except OSError:
         restricted = False
-    if restricted or os.geteuid() == 0 or Path("/.flatpak-info").exists():
+    if restricted or os.geteuid() == 0 or Path("/.flatpak-info").exists() or updates.in_snap():
         os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 
@@ -284,7 +284,8 @@ class DesktopWindow:
 
         from .. import APP_ID
 
-        QGuiApplication.setDesktopFileName(APP_ID)  # Wayland: ties the window to its launcher and icon
+        # Wayland: ties the window to its launcher and icon. (A snap's launcher is named after the snap and its app.)
+        QGuiApplication.setDesktopFileName("tunesback_tunesback" if updates.in_snap() else APP_ID)
 
         class Invoker(QObject):
             call = Signal(object)

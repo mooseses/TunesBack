@@ -2,7 +2,7 @@
 
 The system asks for the password, in its own window: TunesBack never sees it.
 
-A Flatpak on KDE is the exception. KDE shows a share in a folder with a new name each time, and a Flatpak may
+A Flatpak or snap on KDE is the exception. KDE shows a share in a folder with a new name each time, and they may
 only open folders whose names are known beforehand. So TunesBack opens the share itself there (shares.py),
 and needs the password for it.
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from .. import shares
+from .. import shares, updates
 from ..art.drives import Drive, is_connected
 from . import launch
 from .dbus import NoSuchService, UInt, call as _dbus
@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM = platform.system()
 IN_FLATPAK = Path("/.flatpak-info").exists()
+IN_SNAP = updates.in_snap()
 
 
 class CantConnect(Exception):
@@ -33,7 +34,7 @@ class CantConnect(Exception):
 
 def by_itself() -> bool:
     """Whether TunesBack has to open shares itself."""
-    return SYSTEM == "Linux" and IN_FLATPAK and is_kde()
+    return SYSTEM == "Linux" and (IN_FLATPAK or IN_SNAP) and is_kde()
 
 
 def connect(drive: Drive, user: Optional[str] = None, sign_in: bool = True, password: Optional[str] = None) -> str:

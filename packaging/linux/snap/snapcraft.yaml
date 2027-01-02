@@ -1,0 +1,47 @@
+# The snap, for the Snap Store. CI builds it from the Linux tarball (dist/TunesBack packed by
+# packaging/linux/packages.sh), the desktop file and the icon: see .github/workflows/build.yml.
+name: tunesback
+title: TunesBack
+base: core24
+adopt-info: tunesback  # the version
+grade: stable
+confinement: strict
+license: GPL-3.0-only
+website: https://mooseses.github.io/TunesBack/
+source-code: https://github.com/mooseses/TunesBack
+issues: https://github.com/mooseses/TunesBack/issues
+icon: snap/gui/tunesback.png
+summary: The replay statistics for the rest of us
+description: |
+  TunesBack turns your iTunes or Apple Music library, Last.fm, ListenBrainz, Spotify or Plex
+  history into a recap of any period: top songs, artists and albums, when you listen, which era
+  your music comes from, and shareable Wrapped cards.
+
+  Everything is worked out on your computer. TunesBack collects no data.
+
+  Music on another drive, or an iPod or other player with Rockbox? Let TunesBack read it in App
+  Center, or with this command:
+
+      sudo snap connect tunesback:removable-media
+platforms:
+  amd64:
+
+apps:
+  tunesback:
+    command: bin/tunesback
+    extensions: [gnome]
+    plugs:
+      - home
+      - removable-media
+      - network
+      - network-bind  # the window shows pages that TunesBack serves to itself
+      - browser-support
+
+parts:
+  tunesback:
+    plugin: nil
+    source: .
+    override-build: |
+      tar -xzf TunesBack.tar.gz -C "$CRAFT_PART_INSTALL"
+      install -Dm755 snap/tunesback.sh "$CRAFT_PART_INSTALL/bin/tunesback"
+      craftctl set version="$("$CRAFT_PART_INSTALL/TunesBack/tunesback" --version | cut -d ' ' -f 2)"

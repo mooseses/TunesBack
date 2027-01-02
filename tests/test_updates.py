@@ -1,4 +1,6 @@
 """Version numbers, and checking GitHub releases for a newer TunesBack."""
+import sys
+
 import pytest
 
 from tunesback import updates
@@ -103,6 +105,23 @@ def test_the_store_updates_its_own_version(tmp_path, monkeypatch):
     assert api.call("state", {})["from_store"] is True
     assert api.call("check_updates", {"automatic": True}) == {"checked": False}
     assert api.call("check_updates", {}) == {"checked": False}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="snaps are for Linux")
+@pytest.mark.parametrize("program, expected", [
+    ("/snap/tunesback/7/TunesBack/tunesback", True),
+    ("/opt/tunesback/tunesback", False),  # another download, started from a snap's terminal: it inherits the variable
+])
+def test_the_snap_store_updates_its_own_version_too(monkeypatch, program, expected):
+    updates.from_store.cache_clear()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", program)
+    monkeypatch.setenv("SNAP", "/snap/tunesback/7" if expected else "/snap/code/190")
+    try:
+        assert updates.in_snap() is expected
+        assert updates.from_store() is expected
+    finally:
+        updates.from_store.cache_clear()
 
 
 def test_other_versions_arent_from_the_store(tmp_path):
