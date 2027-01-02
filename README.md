@@ -5,7 +5,7 @@
 
 **The replay statistics for the rest of us.**
 
-A yearly recap of the music you own and the music you stream, created entirely on your computer.
+A recap of the music you own and the music you stream, created entirely on your computer.
 
 [![Latest release](https://img.shields.io/github/v/release/mooseses/TunesBack?label=download)](https://github.com/mooseses/TunesBack/releases)
 [![Build](https://github.com/mooseses/TunesBack/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/mooseses/TunesBack/actions/workflows/build.yml)
@@ -22,7 +22,7 @@ A yearly recap of the music you own and the music you stream, created entirely o
   </picture>
 </p>
 
-TunesBack is a free desktop application for Windows, macOS and Linux that creates a year in review, comparable to Spotify Wrapped, from your own music library and listening history. Streaming services offer such a summary to their own listeners, whereas a personal library, an iPod or a combination of several apps usually receives none. TunesBack closes this gap. The application reads iTunes and Apple Music libraries, foobar2000, iPods and other players with Rockbox, Plex, Last.fm, ListenBrainz, Spotify and many other apps, and it presents your top songs, artists, albums and genres for any period. Several sources can be combined, and a listen that appears in more than one of them is counted once.
+TunesBack is a free desktop application for Windows, macOS and Linux that creates recaps, comparable to Spotify Wrapped, from your own music library and listening history. Streaming services offer such a summary to their own listeners, whereas a personal library, an iPod or a combination of several apps usually receives none. TunesBack closes this gap. The application reads iTunes and Apple Music libraries, foobar2000, iPods and other players with Rockbox, Plex, Last.fm, ListenBrainz, Spotify and many other apps, and it presents your top songs, artists, albums and genres for any period. Several sources can be combined, and a listen that appears in more than one of them is counted once.
 
 ## Features
 
