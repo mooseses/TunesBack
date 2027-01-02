@@ -27,4 +27,4 @@ On KDE Plasma, a Flatpak has no access to the network drives that the system con
 
 ## Updates
 
-TunesBack checks GitHub for new versions once a day. A manual check is available under **About TunesBack → Check for Updates**. Beta versions and release candidates are offered to users who already run such a version, and to users who activate **Settings → Get beta versions**.
+TunesBack checks GitHub for new versions once a day. A manual check is available under **About TunesBack → Check for Updates**. Beta versions and release candidates are offered to users who already run such a version, and to users who activate **Settings → Get beta versions**. The AppImage additionally contains the information that [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) requires. This tool downloads only the parts of a new version that have changed.

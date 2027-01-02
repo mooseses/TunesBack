@@ -17,6 +17,12 @@
     <p>Everything is worked out on your computer. TunesBack collects no data.</p>
   </description>
   <launchable type="desktop-id">io.github.mooseses.tunesback.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The Overview, with a year of listening on tiles</caption>
+      <image type="source" width="2436" height="1584">https://raw.githubusercontent.com/mooseses/TunesBack/main/docs/screenshots/linux.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/mooseses/TunesBack</url>
   <url type="bugtracker">https://github.com/mooseses/TunesBack/issues</url>
   <content_rating type="oars-1.1"/>

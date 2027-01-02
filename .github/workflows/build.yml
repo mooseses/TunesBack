@@ -140,7 +140,7 @@ jobs:
             libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libnss3 \
             libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2 libdbus-1-3 \
-            xvfb openbox xdotool imagemagick desktop-file-utils rpm zstd libarchive-tools ruby ruby-dev build-essential
+            xvfb openbox xdotool imagemagick desktop-file-utils zsync rpm zstd libarchive-tools ruby ruby-dev build-essential
           sudo gem install --no-document fpm
           pip install ".[qt]" pyinstaller
 
@@ -335,6 +335,7 @@ jobs:
           tunesback --version
           tunesback --selftest deb-cards.jpg && test -s deb-cards.jpg
           APPIMAGE_EXTRACT_AND_RUN=1 ./out/*.AppImage --version
+          packaging/smoke/appimage.sh ./out/*.AppImage
           sudo apt-get remove -y tunesback
 
       # Not every system has it, and the AppImage and the tarball can't ask for it. They bring their own.
@@ -400,6 +401,13 @@ jobs:
         with:
           name: TunesBack-Linux-v${{ env.V_PEP440 }}-x86_64.AppImage
           path: out/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'linux'
+        with:
+          name: TunesBack-Linux-v${{ env.V_PEP440 }}-x86_64.AppImage.zsync
+          path: out/*.AppImage.zsync
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4

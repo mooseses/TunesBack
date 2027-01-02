@@ -22,7 +22,7 @@ DOWNLOADS = """
 | Arch, Manjaro | `TunesBack-Linux-v{v}-x86_64.pkg.tar.zst` |
 | Any Linux | `.flatpak`, `.AppImage` or `.tar.gz` |
 
-macOS: the first time, you may need **System Settings → Privacy & Security → Open Anyway**. Checksums are in `SHA256SUMS.txt`.
+macOS: the first time, you may need **System Settings → Privacy & Security → Open Anyway**. Checksums are in `SHA256SUMS.txt`. The `.zsync` file is only for tools that update the AppImage.
 """
 
 

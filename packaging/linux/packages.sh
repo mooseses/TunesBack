@@ -3,7 +3,7 @@
 # .deb (Debian, Ubuntu, Mint), .rpm (Fedora, RHEL-likes), .pkg.tar.zst (Arch,
 # Manjaro), AppImage and a plain .tar.gz. Run from the repository root after
 # `pyinstaller packaging/tunesback.spec`. Needs fpm, rpm, zstd, libarchive-tools,
-# ImageMagick and desktop-file-utils; the Flatpak is made separately
+# ImageMagick, desktop-file-utils and zsync; the Flatpak is made separately
 # (packaging/linux/io.github.mooseses.tunesback.yml).
 #
 # usage: packaging/linux/packages.sh OUTPUT_DIR
@@ -88,7 +88,14 @@ if [ ! -x appimagetool ]; then
   wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
   chmod +x appimagetool
 fi
-ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$APPDIR" "$OUT/$BASE.AppImage"
+# Where update tools look for a newer one: the latest stable release, or for a pre-release the latest
+# of any kind. They read its .zsync file, which appimagetool leaves in the current folder.
+RELEASE=latest
+[ "$V_PRERELEASE" = "true" ] && RELEASE=latest-all
+ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
+  -u "gh-releases-zsync|mooseses|TunesBack|$RELEASE|TunesBack-Linux-*-x86_64.AppImage.zsync" \
+  "$APPDIR" "$OUT/$BASE.AppImage"
 chmod +x "$OUT/$BASE.AppImage"
+mv "$BASE.AppImage.zsync" "$OUT/"
 
 ls -la "$OUT"
