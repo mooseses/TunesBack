@@ -1,0 +1,105 @@
+name: Stores
+# Part of a stable release (build.yml): hands it to the places that don't fetch releases themselves.
+# Each needs secrets, and is left out while they're missing. Once they're there, "Re-run jobs" on the
+# release's run catches up. What each needs, and how to make it: docs/development.md.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    name: Flatpak repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+    steps:
+      - if: env.FLATPAK_GPG_KEY == ''
+        run: echo "::notice::Left out of the Flatpak repository, there's no FLATPAK_GPG_KEY secret"
+      - name: Publish the website again, with this release
+        if: env.FLATPAK_GPG_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  copr:
+    name: Copr
+    runs-on: ubuntu-latest
+    env:
+      COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
+    steps:
+      - if: env.COPR_WEBHOOK == ''
+        run: echo "::notice::Left out of Copr, there's no COPR_WEBHOOK secret"
+      - if: env.COPR_WEBHOOK != ''
+        run: curl -fsS -X POST "$COPR_WEBHOOK"
+
+  snap:
+    name: Snap Store
+    runs-on: ubuntu-latest
+    env:
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+    steps:
+      - if: env.SNAPCRAFT_STORE_CREDENTIALS == ''
+        run: echo "::notice::Left out of the Snap Store, there's no SNAPCRAFT_STORE_CREDENTIALS secret"
+      - if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: snap
+      - if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        run: |
+          sudo snap install snapcraft --classic
+          snapcraft upload --release=stable *.snap
+
+  winget:
+    name: winget
+    runs-on: windows-latest
+    env:
+      WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - if: env.WINGET_CREATE_GITHUB_TOKEN == ''
+        run: echo "::notice::Left out of winget, there's no WINGET_TOKEN secret"
+      - uses: actions/checkout@v4
+      - if: env.WINGET_CREATE_GITHUB_TOKEN != ''
+        shell: pwsh
+        run: ./packaging/winget.ps1 -Submit
+
+  # Leaves a draft in Partner Center, which a person looks at and submits.
+  microsoft:
+    name: Microsoft Store
+    runs-on: windows-latest
+    env:
+      SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+    steps:
+      - if: env.SECRET == ''
+        run: echo "::notice::Left out of the Microsoft Store, there's no AZURE_AD_APPLICATION_SECRET secret"
+      - uses: actions/checkout@v4
+      - if: env.SECRET != ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Microsoft-Store-*
+          merge-multiple: true
+          path: store
+      - if: env.SECRET != ''
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+      - if: env.SECRET != ''
+        shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $id = "9NM7SQ6T11K0"
+          msstore reconfigure --tenantId "${{ secrets.AZURE_AD_TENANT_ID }}" --sellerId "${{ secrets.SELLER_ID }}" --clientId "${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}" --clientSecret $env:SECRET
+          msstore publish (Get-Item store\*.msix).FullName -id $id --noCommit
+          # "What's new in this version"
+          $version = python -c "import tunesback; print(tunesback.__version__)"
+          $submission = msstore submission get $id | ConvertFrom-Json
+          foreach ($listing in $submission.Listings.PSObject.Properties) {
+            $listing.Value.BaseListing.ReleaseNotes = (python packaging/release_notes.py $version --plain) -join "`n"
+          }
+          msstore submission update $id ($submission | ConvertTo-Json -Depth 100 -Compress)
+          echo "::notice::The new version is a draft in Partner Center: look at it there and submit it"

@@ -64,7 +64,7 @@ tunesback/
   app/         the local API server, settings, window, menus, macOS integration
   web/         the interface (plain HTML, CSS and JavaScript, without a build step)
   updates.py   checking GitHub for new versions
-packaging/     PyInstaller spec, icons, Linux packages and Flatpak, release notes, smoke tests
+packaging/     PyInstaller spec, icons, Linux packages, Flatpak and snap, release notes, smoke tests
 ```
 
 The interface communicates with a small JSON API on `127.0.0.1`. The API requires a token that is created at each launch, and other websites consequently have no access.
@@ -85,8 +85,27 @@ python packaging/demo/readme_pictures.py demo docs/readme
 1. Change the version in `pyproject.toml` and `tunesback/__init__.py`.
 2. Add the corresponding section to `CHANGELOG.md`.
 3. Run the **Build** workflow on `main` with the option **Publish a release**, or push a tag such as `v2.0.0-rc.1`.
-4. Download the artifact **Microsoft-Store-v…** from the page of the workflow run, and upload the package in Partner Center as a new submission.
+4. Open the draft of the new version in Partner Center, and submit the draft to the Microsoft Store.
 
 The workflow builds every download, tests the Linux packages on Fedora and Arch Linux, and publishes the release with checksums and with notes from the changelog. Pre-release versions are published as pre-releases.
+
+After a stable release, `.github/workflows/stores.yml` passes the version on to the following destinations. Each destination requires a secret of the repository and is omitted while the secret is missing. Once the secret is available, the job can be run again from the page of the workflow run.
+
+| Destination | Secrets | Origin of the value |
+|---|---|---|
+| Flatpak repository on the website | `FLATPAK_GPG_KEY` | The private key that signs the repository, see below |
+| Copr (Fedora) | `COPR_WEBHOOK` | The address for a custom webhook from the settings of the Copr project, followed by `tunesback/` |
+| Snap Store | `SNAPCRAFT_STORE_CREDENTIALS` | The output of `snapcraft export-login --snaps=tunesback --acls=package_access,package_push,package_update,package_release -`, which expires and must then be created again |
+| winget | `WINGET_TOKEN` | A classic personal access token of GitHub with the scope `public_repo` |
+| Microsoft Store | `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`, `AZURE_AD_APPLICATION_SECRET`, `SELLER_ID` | [The instructions of Microsoft](https://learn.microsoft.com/windows/apps/publish/msstore-dev-cli/github-actions) |
+
+The following commands create the key for the Flatpak repository and display the value of the secret. The key must be kept in a safe place as well, since a different key would require every user to add the repository again.
+
+```bash
+gpg --batch --passphrase '' --quick-generate-key TunesBack ed25519 sign never
+gpg --armor --export-secret-keys TunesBack
+```
+
+Without the secrets for the Microsoft Store, the package is available as the artifact **Microsoft-Store-v…** on the page of the workflow run, and can be uploaded in Partner Center. The snap is available as the artifact **snap**.
 
 The package for the Microsoft Store is not part of the release, since Windows installs the file only after Microsoft has signed it. The identity of the package in `packaging/windows_store.py` corresponds to the values in Partner Center. As the Store installs the updates of this version, TunesBack performs no update check when it runs from the package.

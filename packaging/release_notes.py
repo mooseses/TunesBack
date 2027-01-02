@@ -1,6 +1,7 @@
 """Print a release's notes: its section of CHANGELOG.md, then what to download.
 
     python packaging/release_notes.py 2.0.0b1
+    python packaging/release_notes.py 2.0.0 --plain     its section as plain text, for the Microsoft Store
 """
 import re
 import sys
@@ -26,16 +27,28 @@ macOS: the first time, you may need **System Settings → Privacy & Security →
 """
 
 
-def notes(version: str, changelog: str) -> str:
+def section_of(version: str, changelog: str) -> str:
     wanted = parse(version)
-    sections = re.split(r"^## ", changelog, flags=re.M)[1:]
-    for section in sections:
+    for section in re.split(r"^## ", changelog, flags=re.M)[1:]:
         heading, _, body = section.partition("\n")
         if parse(heading.strip()) == wanted:
-            return body.strip() + "\n" + DOWNLOADS.format(v=str(wanted))
+            return body.strip()
     raise SystemExit(f"CHANGELOG.md has no section for {version}")
 
 
+def notes(version: str, changelog: str) -> str:
+    return section_of(version, changelog) + "\n" + DOWNLOADS.format(v=str(parse(version)))
+
+
+def plain(version: str, changelog: str, limit: int = 1500) -> str:
+    """Without the formatting, and as many whole lines as the Store takes."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", section_of(version, changelog))
+    text = re.sub(r"^#+ ", "", re.sub(r"^- ", "• ", re.sub(r"[*`]", "", text), flags=re.M), flags=re.M)
+    while len(text) > limit:
+        text = text[: text.rindex("\n")].rstrip()
+    return text
+
+
 if __name__ == "__main__":
-    root = Path(__file__).resolve().parent.parent
-    print(notes(sys.argv[1], (root / "CHANGELOG.md").read_text(encoding="utf-8")))
+    log = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+    print((plain if "--plain" in sys.argv else notes)(sys.argv[1], log))

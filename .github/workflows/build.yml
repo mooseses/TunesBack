@@ -303,7 +303,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist\TunesBack -DestinationPath "out\TunesBack-Windows-v$env:V_PEP440-x64-portable.zip"
 
-      # Uploaded by hand in Partner Center: Windows installs it nowhere before Microsoft has signed it.
+      # For Partner Center (stores.yml): Windows installs it nowhere before Microsoft has signed it.
       - name: Pack for the Microsoft Store
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -470,6 +470,8 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
+    env:
+      FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -483,6 +485,7 @@ jobs:
           cp packaging/icons/linux.png packaging/linux/linux.png
           NAME=$(basename linux/TunesBack-Linux-*.tar.gz .tar.gz)
           echo "BUNDLE=$NAME.flatpak" >> "$GITHUB_ENV"
+          python3 -m tunesback.version --shell | grep V_PRERELEASE >> "$GITHUB_ENV"
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: ${{ env.BUNDLE }}
@@ -496,6 +499,14 @@ jobs:
           flatpak run --command=tunesback io.github.mooseses.tunesback --version
           flatpak run --command=tunesback --filesystem=/tmp io.github.mooseses.tunesback --selftest /tmp/flatpak-cards.jpg
           test -s /tmp/flatpak-cards.jpg
+          flatpak uninstall --system -y --noninteractive io.github.mooseses.tunesback
+      - name: Try the website's Flatpak repository
+        run: packaging/smoke/flatpak-repo.sh "$BUNDLE" --system
+      - name: Have the download get its updates from the website
+        if: env.FLATPAK_GPG_KEY != '' && env.V_PRERELEASE != 'true'
+        run: |
+          packaging/linux/flatpak-repo.sh link "$BUNDLE" linked.flatpak
+          mv linked.flatpak "$BUNDLE"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BUNDLE }}
@@ -528,7 +539,7 @@ jobs:
       - name: Install and run the snap
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool imagemagick jq
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool imagemagick jq xdg-utils desktop-file-utils
           packaging/smoke/snap.sh "${{ steps.snap.outputs.snap }}" "${{ inputs.screenshots || 'false' }}"
       - uses: actions/upload-artifact@v4
         with:
@@ -550,10 +561,12 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/main')
-    needs: [build, linux-packages, flatpak, services]
+    needs: [build, linux-packages, flatpak, snap, services]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      stable: ${{ steps.publish.outputs.stable }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -565,6 +578,7 @@ jobs:
           pattern: TunesBack-*  # the downloads only, not the end-to-end screenshots
           merge-multiple: true
       - name: Publish the release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -585,3 +599,14 @@ jobs:
           FLAGS=(--title "TunesBack $V_DISPLAY" --notes-file notes.md --target "$GITHUB_SHA")
           [ "$V_PRERELEASE" = "true" ] && FLAGS+=(--prerelease)
           gh release create "$TAG" assets/* "${FLAGS[@]}"
+          [ "$V_PRERELEASE" = "true" ] || echo "stable=true" >> "$GITHUB_OUTPUT"
+
+  stores:
+    name: Stores
+    needs: release
+    if: needs.release.outputs.stable == 'true'
+    uses: ./.github/workflows/stores.yml
+    permissions:
+      contents: read
+      actions: write
+    secrets: inherit
