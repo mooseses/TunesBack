@@ -1,7 +1,8 @@
 name: Website
 # Publishes site/ to GitHub Pages (https://mooseses.github.io/TunesBack/), with the app's own
 # icon, fonts, service logos and screenshots copied in so there's one copy of each, and every
-# Wrapped card design drawn by the app from the demo library for the card browser.
+# Wrapped card design drawn by the app from the demo library for the card browser. With a
+# FLATPAK_GPG_KEY secret, also the Flatpak repository of the newest stable release.
 on:
   push:
     branches:
@@ -29,6 +30,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,6 +53,27 @@ jobs:
           cp docs/readme/*.webp _site/assets/pictures/
           touch _site/.nojekyll
           find _site -type f | sort
+      - name: Find the newest stable release
+        if: env.FLATPAK_GPG_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "TAG=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_ENV"
+      - name: Keep its Flatpak for the next time
+        if: env.FLATPAK_GPG_KEY != ''
+        uses: actions/cache@v4
+        with:
+          path: release
+          key: flatpak-${{ env.TAG }}
+      - name: Add the Flatpak repository
+        if: env.FLATPAK_GPG_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak ostree
+          ls release/*.flatpak || gh release download "$TAG" --pattern '*.flatpak' --dir release
+          packaging/linux/flatpak-repo.sh release/*.flatpak _site
+          du -sh _site  # GitHub allows 1 GB
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
