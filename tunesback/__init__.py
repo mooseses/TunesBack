@@ -1,4 +1,4 @@
-"""TunesBack: year-in-review statistics for iTunes and Apple Music libraries."""
+"""TunesBack: recaps and statistics for your music library."""
 
 __version__ = "2.0.1"
 APP_NAME = "TunesBack"

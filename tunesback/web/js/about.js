@@ -75,7 +75,7 @@ function aboutPage() {
       h("div.about-info",
         h("h2", { id: "about-title", tabindex: "-1", autofocus: true }, "TunesBack"),
         h("p.about-version", `Version ${state.info?.version_label ?? state.info?.version ?? ""}`),
-        h("p.about-desc", "Year-in-review statistics for your music library."),
+        h("p.about-desc", "Recaps and statistics for your music library."),
         h("p.about-promise", icon("shield"), h("span", h("b", "Collects no data."), " Your music and listening history stay on this computer.")),
         h("p.about-legal", "© mooseses and contributors", h("br"), "Free software under the GNU General Public License v3"),
         h("div.about-buttons",

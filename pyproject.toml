@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tunesback"
 version = "2.0.1"
-description = "Year-in-review statistics for your music library"
+description = "Recaps and statistics for your music library"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "mooseses" }]

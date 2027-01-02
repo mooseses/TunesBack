@@ -46,7 +46,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
   <Applications>
     <Application Id="TunesBack" Executable="tunesback.exe"
       uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
-      <uap:VisualElements DisplayName="TunesBack" Description="A year in review from your own music library and listening history"
+      <uap:VisualElements DisplayName="TunesBack" Description="Recaps and statistics for your music library"
         BackgroundColor="transparent" Square150x150Logo="Images\\Square150x150Logo.png" Square44x44Logo="Images\\Square44x44Logo.png" />
     </Application>
   </Applications>

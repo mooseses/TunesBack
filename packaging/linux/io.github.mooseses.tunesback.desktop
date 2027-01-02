@@ -2,7 +2,7 @@
 Type=Application
 Name=TunesBack
 GenericName=Music Statistics
-Comment=Year-in-review statistics for your music library
+Comment=Recaps and statistics for your music library
 Exec=tunesback
 Icon=io.github.mooseses.tunesback
 Categories=AudioVideo;Audio;

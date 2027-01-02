@@ -4,14 +4,14 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <name>TunesBack</name>
-  <summary>Year-in-review statistics for your music library</summary>
+  <summary>Recaps and statistics for your music library</summary>
   <developer id="io.github.mooseses">
     <name>mooseses</name>
   </developer>
   <description>
     <p>
       TunesBack turns your iTunes or Apple Music library, Last.fm, ListenBrainz, Spotify or Plex
-      history into a recap of your year in music: top songs, artists and albums, when you
+      history into a recap of any period: top songs, artists and albums, when you
       listen, which era your music comes from, and shareable Wrapped cards.
     </p>
     <p>Everything is worked out on your computer. TunesBack collects no data.</p>
