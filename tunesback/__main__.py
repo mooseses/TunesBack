@@ -60,7 +60,7 @@ def _run_window(settings: Settings, debug: bool) -> bool:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="tunesback", description="Recaps and statistics for your music library.")
+    parser = argparse.ArgumentParser(prog="tunesback", description="The replay statistics for the rest of us.")
     parser.add_argument("--browser", action="store_true", help="open in your web browser instead of a window")
     parser.add_argument("--no-open", action="store_true", help="with --browser: don't open a browser tab")
     parser.add_argument("--port", type=int, default=0, help="with --browser: port to listen on (default: any free port)")

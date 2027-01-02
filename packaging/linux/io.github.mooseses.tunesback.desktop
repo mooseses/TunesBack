@@ -2,7 +2,7 @@
 Type=Application
 Name=TunesBack
 GenericName=Music Statistics
-Comment=Recaps and statistics for your music library
+Comment=The replay statistics for the rest of us
 Exec=tunesback
 Icon=io.github.mooseses.tunesback
 Categories=AudioVideo;Audio;

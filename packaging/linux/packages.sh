@@ -47,7 +47,7 @@ COMMON=(
   -s dir -C "$ROOT" -n tunesback
   --license GPL-3.0-only --vendor "mooseses" --maintainer "mooseses <noreply@github.com>"
   --url https://github.com/mooseses/TunesBack
-  --description "Recaps and statistics for your music library"
+  --description "The replay statistics for the rest of us"
   --after-install "$LINUX/after-install.sh" --after-remove "$LINUX/after-install.sh"
 )
 # Qt and its web engine come with the app; these are the system libraries they load (the C++
