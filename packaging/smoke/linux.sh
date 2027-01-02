@@ -40,7 +40,7 @@ APP=$!
 WID=""
 for _ in $(seq 1 120); do
   kill -0 $APP 2>/dev/null || break
-  WID=$(xdotool search --name '^TunesBack$' 2>/dev/null | tail -1)
+  WID=$(xdotool search --onlyvisible --name '^TunesBack$' 2>/dev/null | tail -1)
   [ -n "$WID" ] && break
   sleep 0.5
 done
@@ -87,7 +87,7 @@ APP=$!
 WID=""
 for _ in $(seq 1 120); do
   kill -0 $APP 2>/dev/null || break
-  WID=$(xdotool search --name '^TunesBack$' 2>/dev/null | tail -1)
+  WID=$(xdotool search --onlyvisible --name '^TunesBack$' 2>/dev/null | tail -1)
   [ -n "$WID" ] && break
   sleep 0.5
 done

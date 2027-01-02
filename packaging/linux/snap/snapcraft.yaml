@@ -36,6 +36,7 @@ apps:
       - network
       - network-bind  # the window shows pages that TunesBack serves to itself
       - browser-support
+      - avahi-observe  # finds "homenas.local" on the network, once it's allowed
 
 parts:
   tunesback:

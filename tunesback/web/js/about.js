@@ -185,7 +185,7 @@ export function privacyPolicy() {
         h("li", h("b", "Plex"), ": to sign you in on plex.tv and find your server there, then to read what you played, and album covers, "
           + "from the server itself. The sign-in is kept on this computer, and is only ever sent to Plex and to your server."),
         h("li", h("b", "Your network drive"), ": to read album covers, and your library if it's there. Usually your system connects the drive, "
-          + "and TunesBack never sees your password. Only the Flatpak and the snap on KDE have to sign in themselves: TunesBack then keeps your user name and password "
+          + "and TunesBack never sees your password. Only the Flatpak on KDE and the snap have to sign in themselves: TunesBack then keeps your user name and password "
           + "on this computer, the password encrypted with a key from your system's password store, and only uses them to sign in to that drive."),
         h("li", h("b", "GitHub"), ": to see whether there's a newer TunesBack, once a day and when you press Check for Updates. "
           + "Nothing about you is sent; turn the daily check off in Settings. The versions from the Microsoft Store and the Snap Store don't ask: the stores update them.")),

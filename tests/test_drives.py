@@ -664,10 +664,10 @@ def test_elsewhere_the_system_asks_for_the_password(start, nas, monkeypatch):
         assert not connect.by_itself()
 
 
-def test_a_snap_on_kde_opens_the_share_itself_too(monkeypatch):
+def test_a_snap_always_opens_the_share_itself(monkeypatch):  # it may not ask the file manager to
     monkeypatch.setattr(connect, "SYSTEM", "Linux")
     monkeypatch.setattr(connect, "IN_FLATPAK", False)
     monkeypatch.setattr(connect, "IN_SNAP", True)
-    for desktop, itself in (("KDE", True), ("ubuntu:GNOME", False)):  # GNOME's own connections are open to snaps
+    for desktop in ("KDE", "ubuntu:GNOME"):
         monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
-        assert connect.by_itself() is itself
+        assert connect.by_itself()

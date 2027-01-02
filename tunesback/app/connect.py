@@ -2,9 +2,9 @@
 
 The system asks for the password, in its own window: TunesBack never sees it.
 
-A Flatpak or snap on KDE is the exception. KDE shows a share in a folder with a new name each time, and they may
-only open folders whose names are known beforehand. So TunesBack opens the share itself there (shares.py),
-and needs the password for it.
+The Flatpak on KDE and the snap are the exceptions. KDE shows a share in a folder with a new name each time, and a
+Flatpak may only open folders whose names are known beforehand. A snap may not ask the system to connect a share.
+So TunesBack opens the share itself there (shares.py), and needs the password for it.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class CantConnect(Exception):
 
 def by_itself() -> bool:
     """Whether TunesBack has to open shares itself."""
-    return SYSTEM == "Linux" and (IN_FLATPAK or IN_SNAP) and is_kde()
+    return SYSTEM == "Linux" and (IN_SNAP or (IN_FLATPAK and is_kde()))
 
 
 def connect(drive: Drive, user: Optional[str] = None, sign_in: bool = True, password: Optional[str] = None) -> str:
