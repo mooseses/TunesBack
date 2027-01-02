@@ -1,0 +1,40 @@
+# TunesBack in Fedora's Copr: the release's .rpm, unpacked and packed again for each version of Fedora.
+# packaging/linux/copr/srpm.sh fills in the parts between @ signs.
+Name:           tunesback
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        The replay statistics for the rest of us
+# TunesBack itself, and the Python, Qt and web engine that come with it
+License:        GPL-3.0-only AND LGPL-3.0-only AND BSD-3-Clause AND MIT AND MPL-2.0 AND Apache-2.0 AND PSF-2.0 AND OFL-1.1
+URL:            https://github.com/mooseses/TunesBack
+Source0:        %{url}/releases/download/v%{version}/@RPM@
+ExclusiveArch:  x86_64
+BuildRequires:  cpio
+@REQUIRES@
+
+# Leave the libraries that come with it as they were tested, and don't offer them to other packages.
+%global __os_install_post %{nil}
+%global debug_package %{nil}
+%global _build_id_links none
+AutoReqProv:    no
+
+%description
+TunesBack turns your iTunes or Apple Music library, Last.fm, ListenBrainz, Spotify or Plex history into a
+recap of any period: top songs, artists and albums, when you listen, which era your music comes from, and
+shareable Wrapped cards. Everything is worked out on your computer, and TunesBack collects no data.
+
+%prep
+%setup -q -c -T
+
+%install
+cd %{buildroot}
+rpm2cpio %{SOURCE0} | cpio -idm --quiet
+rm -r usr/lib/.build-id
+
+%files
+/opt/tunesback
+/usr/bin/tunesback
+/usr/share/applications/io.github.mooseses.tunesback.desktop
+/usr/share/icons/hicolor/*/apps/io.github.mooseses.tunesback.png
+/usr/share/metainfo/io.github.mooseses.tunesback.metainfo.xml
+%license /usr/share/licenses/tunesback/LICENSE
